@@ -1,5 +1,5 @@
-/* Added when the tour joined the explorer: the links from the tour back to the explorer.
-   site.css is the tour's own sheet and is left as built, apart from the nav's breakpoint. */
+/* Where the tour meets the explorer: the 'work the graph yourself' line, and small fixes for the shared header.
+   site.css carries the explorer's tokens and fonts (../../assets); this file only holds what is not in it. */
 .nav .n { text-align: center; }
 .fine a { margin-right: 20px; }
 .fine a:last-child { margin-right: 0; }

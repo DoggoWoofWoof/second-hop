@@ -38,3 +38,9 @@
   .door-ways { width: 100%; }
   .door-ways a { flex: 1 1 150px; }
 }
+
+.footer-nav { display: flex; flex-wrap: wrap; gap: 0 clamp(14px, 3vw, 36px); }
+
+/* the header and footer carry the tour's link too: keep the wordmark on one line, and drop it on the narrowest phones */
+.brand, .site-nav a { white-space: nowrap; }
+@media (max-width: 399.98px) { .brand span { display: none; } }

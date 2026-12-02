@@ -3,25 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-WZRJfWvsnNCPcxzZwvyhovnZGqhZaC+8gPGPRbx6wTk='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-WZRJfWvsnNCPcxzZwvyhovnZGqhZaC+8gPGPRbx6wTk='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex, nofollow">
 <title>About the numbers · Second Hop</title>
 <meta name="description" content="About the numbers on Second Hop: what is measured, on which passages, the two rankers, seeds and intervals, and what the tour leaves out.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#100e19">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1020'/%3E%3Cpath d='M7 23C10 12 18 7.5 25 9' fill='none' stroke='%23f3c34f' stroke-width='1.7' stroke-dasharray='2.2 2.6' stroke-linecap='round'/%3E%3Ccircle cx='7' cy='23' r='3.3' fill='%23ede7da'/%3E%3Ccircle cx='25' cy='9' r='6.8' fill='none' stroke='%23f3c34f' stroke-width='1.1' opacity='.55'/%3E%3Ccircle cx='25' cy='9' r='3.5' fill='%23f3c34f'/%3E%3Ccircle cx='17.5' cy='25.5' r='1.3' fill='%23a7afc2'/%3E%3Ccircle cx='11' cy='6.5' r='1.1' fill='%23a7afc2'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23100e19'/%3E%3Cpath d='M8 23Q15 8 24 9' stroke='%23ffce8d' fill='none' stroke-width='2'/%3E%3Ccircle cx='8' cy='23' r='3' fill='%23bbabff'/%3E%3Ccircle cx='24' cy='9' r='3' fill='%23ffce8d'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/site.css?v=2">
 <link rel="stylesheet" href="assets/bridge.css">
 <script>document.documentElement.classList.add("js");</script>
-<script defer src="assets/data.js"></script>
-<script defer src="assets/app.js"></script>
+<script defer src="assets/data.js?v=2"></script>
+<script defer src="assets/app.js?v=2"></script>
 </head>
 <body data-page="about">
 <canvas class="bgsky" id="bgsky" aria-hidden="true"></canvas>
 <div class="prog" aria-hidden="true"><i></i></div>
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar">
-<a class="brand" href="index.html" data-keep><svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M7 23C10 12 18 7.5 25 9" fill="none" stroke="var(--gold)" stroke-width="1.7" stroke-dasharray="2.2 2.6" stroke-linecap="round"/><circle cx="7" cy="23" r="3.3" fill="var(--chalk)"/><circle cx="25" cy="9" r="6.8" fill="none" stroke="var(--gold)" stroke-width="1.1" opacity=".55"/><circle cx="25" cy="9" r="3.5" fill="var(--gold)"/><circle cx="17.5" cy="25.5" r="1.3" fill="var(--mist)"/><circle cx="11" cy="6.5" r="1.1" fill="var(--mist)"/></svg><span>Second Hop</span></a>
+<div class="bar-top">
+<a class="brand" href="../index.html" aria-label="Second Hop home"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect x=".5" y=".5" width="31" height="31" rx="8" fill="none" stroke="currentColor" opacity=".25"/><path d="M8 23Q15 8 24 9" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="23" r="2.6" fill="#bbabff"/><circle cx="24" cy="9" r="2.6" fill="currentColor"/></svg><span>Second Hop</span></a>
+<nav class="site-nav" aria-label="Main navigation">
+<a href="index.html" data-keep aria-current="true">Tour</a>
+<a href="../index.html#pipeline" data-xcase>Graph</a>
+<a href="../index.html#recorded" data-xcase>Experiments</a>
+<a href="../index.html#method" data-xcase>Methods</a>
+</nav>
+</div>
+<div class="bar-ch">
 <nav class="nav" id="nav" aria-label="Chapters">
 <ul>
 <li><a href="thread.html" data-keep><span class="n" aria-hidden="true">01</span><span class="sn" aria-hidden="true">Thread</span><span class="ln">Follow the thread</span></a></li>
@@ -31,11 +40,10 @@
 <li><a href="race.html" data-keep><span class="n" aria-hidden="true">05</span><span class="sn" aria-hidden="true">Race</span><span class="ln">The race</span></a></li>
 <li><a href="leaderboard.html" data-keep><span class="n" aria-hidden="true">06</span><span class="sn" aria-hidden="true">Board</span><span class="ln">The leaderboard</span></a></li>
 <li><a href="about.html" data-keep aria-current="page"><span class="n" aria-hidden="true">&#8226;</span><span class="sn" aria-hidden="true">About</span><span class="ln">About the numbers</span></a></li>
-<li><a href="../index.html"><span class="n" aria-hidden="true">&#8599;</span><span class="sn" aria-hidden="true">Explorer</span><span class="ln">Open the explorer</span></a></li>
 </ul>
 </nav>
 <button class="qpill" id="qpill" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="qpop"><span class="qdot" aria-hidden="true"></span><span class="ql">Blood Street</span><span class="qd">2Wiki</span><svg class="i-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-<button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="nav" aria-label="Chapters"><svg class="i-menu" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="i-close" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+</div>
 <div class="qpop" id="qpop" role="dialog" aria-label="Pick a question" hidden>
 <p class="qpop-h">Pick a question <span>every chapter follows it</span></p>
 <div class="qgrid">
@@ -77,9 +85,9 @@
   <div class="prose">
     <section id="what" aria-labelledby="h-what">
       <h2 id="h-what">What this is</h2>
-      <p>Second Hop is a tour of one research project on multi-hop retrieval: finding every passage a question needs, when some of those passages share almost nothing with the question itself. The pipeline has four steps. A <b>first search</b> ranks every passage by meaning and by words, with off-the-shelf models that are never trained here, and blends the two rankings. <b>Links</b> between passages come from fixed rules, not from a large language model: shared names, nearest neighbours in meaning, and the project&#8217;s own rule, which links a passage to every passage whose title it mentions (the rule reads no hyperlinks, but was tuned to rebuild them). A <b>shortlist</b> per question gathers the first search&#8217;s best and what walks along their links reach, with no learned weights. Then one of two small trained rankers picks a top five from the shortlist: the <b>solo ranker</b>, an MLP, scores each passage on its own, and the <b>neighbour-aware ranker</b>, a GNN, reads identical inputs but first passes messages along the links. The rankers are scored by <b>recall@5</b>: the share of a question&#8217;s answer passages in that top five, out of 100.</p>
+      <p>Second Hop is a tour of one research project on multi-hop retrieval: finding every passage a question needs, when some of those passages share almost nothing with the question itself. The pipeline has four steps. A <b>first search</b> ranks every passage by meaning and by words, with off-the-shelf models that are never trained here, and blends the two rankings. <b>Links</b> between passages come from fixed rules, not from a large language model: shared names, semantic links in meaning, and the project&#8217;s own rule, which links a passage to every passage whose title it mentions (the rule reads no hyperlinks, but was tuned to rebuild them). A <b>shortlist</b> per question gathers the first search&#8217;s best and what walks along their links reach, with no learned weights. Then one of two small trained rankers picks a top five from the shortlist: the <b>solo ranker</b>, an MLP, scores each passage on its own, and the <b>neighbour-aware ranker</b>, a GNN, reads identical inputs but first passes messages along the links. The rankers are scored by <b>recall@5</b>: the share of a question&#8217;s answer passages in that top five, out of 100.</p>
       <p>The tour runs no model and computes nothing new. Every number comes from the project&#8217;s own records, and every example question, passage and link is stored, not generated. The controls only switch between recorded settings, and every higher, lower, level, above, below, slower or faster on the pages is read off a recorded 95% interval when the tour is built. The explorer, the other half of this site, is a hands-on workbench with its own saved runs; the numbers on this page belong to the tour.</p>
-      <p class="path-alt"><a href="../index.html">Open the explorer</a></p>
+      <p class="path-alt"><a href="../index.html#pipeline" data-xcase>Open the explorer</a></p>
     </section>
 
     <section id="words" aria-labelledby="h-words">
@@ -114,25 +122,25 @@
     <section id="links" aria-labelledby="h-links">
       <h2 id="h-links">Four kinds of links</h2>
       <dl class="terms fams">
-        <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-S"/></svg>Corpus links <span class="term">S</span></dt>
-        <dd>The links the corpus comes with: hyperlinks between articles on 2Wiki and HotpotQA. Chapters 4 and 6 call them hyperlinks. MuSiQue&#8217;s corpus has none, so this switch is off there.</dd>
-        <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-R"/></svg>Rule links <span class="term">R</span></dt>
+        <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-S"/></svg>Hyperlinks <span class="term">S</span></dt>
+        <dd>The links the corpus comes with: the article-to-article hyperlinks on 2Wiki and HotpotQA. MuSiQue&#8217;s corpus has none, so this switch is off there.</dd>
+        <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-R"/></svg>Title rules <span class="term">R</span></dt>
         <dd>The project&#8217;s own rule: a passage that names another passage&#8217;s title links to it, and passages cut from the same article link to each other.</dd>
         <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-N"/></svg>Shared names <span class="term">N</span></dt>
         <dd>Two passages that name the same person, place or thing, as an off-the-shelf tagger reads them.</dd>
-        <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-K"/></svg>Nearest neighbours <span class="term">K</span></dt>
+        <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-K"/></svg>Semantic links <span class="term">K</span></dt>
         <dd>Each passage links to the three passages closest to it in meaning.</dd>
       </dl>
-      <p>Each kind has its own colour and its own line: solid, long dashes, dots, and dash-dot.</p>
+      <p>Each kind has its own colour and its own line: solid, long dashes, dots, and dash-dot. The explorer draws them the same way and defines them on its <a href="../index.html#method" data-xcase>Methods</a> page.</p>
     </section>
 
     <section id="settings" aria-labelledby="h-settings">
       <h2 id="h-settings">Three link settings</h2>
       <p>A ranker reads one setting, both while it is trained and when it is scored. Chapter 4&#8217;s dial switches between them.</p>
       <ul>
-        <li><b>Text links:</b> shared names and nearest neighbours, links that any collection of text has.</li>
-        <li><b>Rule links:</b> rule links on top of the text links. Both rankers are trained with this setting, and chapters 3, 5 and 6 use it unless a row says otherwise.</li>
-        <li><b>Hyperlinks:</b> corpus links on top of the text links, the setting of the rows marked &#8225;. MuSiQue has no such setting.</li>
+        <li><b>Text links:</b> shared names and semantic links, links that any collection of text has.</li>
+        <li><b>Title rules:</b> title rules on top of the text links. Both rankers are trained with this setting, and chapters 3, 5 and 6 use it unless a row says otherwise.</li>
+        <li><b>Hyperlinks:</b> hyperlinks on top of the text links, the setting of the rows marked &#8225;. MuSiQue has no such setting.</li>
       </ul>
       <p>When the dial hands a ranker a setting it was not trained with, nothing is retrained: the same fits are read again with other links.</p>
     </section>
@@ -148,7 +156,7 @@
     <section id="dagger" aria-labelledby="h-dagger">
       <h2 id="h-dagger">The rows marked &#8225;</h2>
       <p>A second pair of rankers was trained reading hyperlinks: the &#8225; MLP, and the same MLP with one learned propagation step along the links, shown as &#8225; MLP + propagation. They exist for 2Wiki and HotpotQA only, since MuSiQue has no hyperlinks.</p>
-      <p>Their rows average three seeds, with seed 0&#8217;s number beside the mean. Their held-out rows on 2Wiki come from a single fit at seed 0, trained without 2Wiki, and say so. In chapter 4, the &#8225; MLP read with rule links in place of hyperlinks is filed as a change from its own reading; the propagation model&#8217;s reading with rule links is not filed, and the page says so.</p>
+      <p>Their rows average three seeds, with seed 0&#8217;s number beside the mean. Their held-out rows on 2Wiki come from a single fit at seed 0, trained without 2Wiki, and say so. In chapter 4, the &#8225; MLP read with title rules in place of hyperlinks is filed as a change from its own reading; the propagation model&#8217;s reading with title rules is not filed, and the page says so.</p>
     </section>
 
     <section id="sure" aria-labelledby="h-sure">
@@ -200,7 +208,7 @@
 
     <section id="examples" aria-labelledby="h-examples">
       <h2 id="h-examples">The six questions</h2>
-      <p>Each dataset gives two questions, picked by a fixed rule in the benchmark&#8217;s own order. The first is the first question where the first search leaves an answer passage out of its top five, the answer passages are short and joined by a corpus link or a rule link, and both rankers find every answer passage. The second is the first such question where at least one ranker misses one.</p>
+      <p>Each dataset gives two questions, picked by a fixed rule in the benchmark&#8217;s own order. The first is the first question where the first search leaves an answer passage out of its top five, the answer passages are short and joined by a hyperlink or a title rule, and both rankers find every answer passage. The second is the first such question where at least one ranker misses one.</p>
       <p>On MuSiQue only the first 64 questions are searched, the ones whose full rankings are kept; on 2Wiki and HotpotQA only how many answer passages each ranker kept is stored. Rankings for single questions come from one fit of each ranker, at seed 0.</p>
       <p>One HotpotQA question, The Newcomers, is stored by the benchmark in lower case and without a question mark. The tour shows it with a capital letter and a question mark, and changes nothing else.</p>
       <p class="lic">Passage text is from Wikipedia (CC BY-SA 4.0), as packaged in 2WikiMultihopQA, HotpotQA and MuSiQue.</p>
@@ -213,7 +221,7 @@
         <li>Answers: the tour shows retrieval only. The answers to the example questions are the benchmark&#8217;s own.</li>
         <li>The models&#8217; sizes.</li>
         <li>Numbers filed for one fit only where the rest of their row is a three-seed mean; chapter 4 marks such cells not filed.</li>
-        <li>Corpus links on MuSiQue, whose corpus has none.</li>
+        <li>Hyperlinks on MuSiQue, whose corpus has none.</li>
         <li>Warm times in milliseconds: only their ratios are filed.</li>
         <li>The first search&#8217;s own time.</li>
         <li>The rankers&#8217; full order for the 2Wiki and HotpotQA questions: only how many answer passages each kept.</li>
@@ -225,7 +233,17 @@
 </main>
 <footer class="foot">
 <a class="next" href="index.html" data-keep><span class="k">Back to the start</span><span class="t">Second Hop <span class="ar" aria-hidden="true">&#8594;</span></span></a>
-<p class="fine">The project&#8217;s numbers come from its own records and never from test questions; published systems&#8217; numbers come from their own papers. <a href="../index.html">Open the explorer</a></p>
+<p class="fine">The project&#8217;s numbers come from its own records and never from test questions; published systems&#8217; numbers come from their own papers. </p>
+<div class="site-footer">
+<span class="fb">Second Hop</span>
+<nav class="footer-nav" aria-label="Site">
+<a href="index.html" data-keep>Guided tour</a>
+<a href="../index.html#pipeline" data-xcase>Graph</a>
+<a href="../index.html#recorded" data-xcase>Experiments</a>
+<a href="../index.html#method" data-xcase>Methods</a>
+<a href="about.html" data-keep>About the numbers</a>
+</nav>
+</div>
 </footer>
 </body>
 </html>

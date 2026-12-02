@@ -3,25 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-WZRJfWvsnNCPcxzZwvyhovnZGqhZaC+8gPGPRbx6wTk='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-WZRJfWvsnNCPcxzZwvyhovnZGqhZaC+8gPGPRbx6wTk='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex, nofollow">
 <title>Swap the links · Second Hop</title>
 <meta name="description" content="Chapter 4 of Second Hop: change the links the two rankers read, without retraining them, and watch their scores move.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#100e19">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1020'/%3E%3Cpath d='M7 23C10 12 18 7.5 25 9' fill='none' stroke='%23f3c34f' stroke-width='1.7' stroke-dasharray='2.2 2.6' stroke-linecap='round'/%3E%3Ccircle cx='7' cy='23' r='3.3' fill='%23ede7da'/%3E%3Ccircle cx='25' cy='9' r='6.8' fill='none' stroke='%23f3c34f' stroke-width='1.1' opacity='.55'/%3E%3Ccircle cx='25' cy='9' r='3.5' fill='%23f3c34f'/%3E%3Ccircle cx='17.5' cy='25.5' r='1.3' fill='%23a7afc2'/%3E%3Ccircle cx='11' cy='6.5' r='1.1' fill='%23a7afc2'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23100e19'/%3E%3Cpath d='M8 23Q15 8 24 9' stroke='%23ffce8d' fill='none' stroke-width='2'/%3E%3Ccircle cx='8' cy='23' r='3' fill='%23bbabff'/%3E%3Ccircle cx='24' cy='9' r='3' fill='%23ffce8d'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/site.css?v=2">
 <link rel="stylesheet" href="assets/bridge.css">
 <script>document.documentElement.classList.add("js");</script>
-<script defer src="assets/data.js"></script>
-<script defer src="assets/app.js"></script>
+<script defer src="assets/data.js?v=2"></script>
+<script defer src="assets/app.js?v=2"></script>
 </head>
 <body data-page="swap">
 <canvas class="bgsky" id="bgsky" aria-hidden="true"></canvas>
 <div class="prog" aria-hidden="true"><i></i></div>
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar">
-<a class="brand" href="index.html" data-keep><svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M7 23C10 12 18 7.5 25 9" fill="none" stroke="var(--gold)" stroke-width="1.7" stroke-dasharray="2.2 2.6" stroke-linecap="round"/><circle cx="7" cy="23" r="3.3" fill="var(--chalk)"/><circle cx="25" cy="9" r="6.8" fill="none" stroke="var(--gold)" stroke-width="1.1" opacity=".55"/><circle cx="25" cy="9" r="3.5" fill="var(--gold)"/><circle cx="17.5" cy="25.5" r="1.3" fill="var(--mist)"/><circle cx="11" cy="6.5" r="1.1" fill="var(--mist)"/></svg><span>Second Hop</span></a>
+<div class="bar-top">
+<a class="brand" href="../index.html" aria-label="Second Hop home"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect x=".5" y=".5" width="31" height="31" rx="8" fill="none" stroke="currentColor" opacity=".25"/><path d="M8 23Q15 8 24 9" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="23" r="2.6" fill="#bbabff"/><circle cx="24" cy="9" r="2.6" fill="currentColor"/></svg><span>Second Hop</span></a>
+<nav class="site-nav" aria-label="Main navigation">
+<a href="index.html" data-keep aria-current="true">Tour</a>
+<a href="../index.html#pipeline" data-xcase>Graph</a>
+<a href="../index.html#recorded" data-xcase>Experiments</a>
+<a href="../index.html#method" data-xcase>Methods</a>
+</nav>
+</div>
+<div class="bar-ch">
 <nav class="nav" id="nav" aria-label="Chapters">
 <ul>
 <li><a href="thread.html" data-keep><span class="n" aria-hidden="true">01</span><span class="sn" aria-hidden="true">Thread</span><span class="ln">Follow the thread</span></a></li>
@@ -31,11 +40,10 @@
 <li><a href="race.html" data-keep><span class="n" aria-hidden="true">05</span><span class="sn" aria-hidden="true">Race</span><span class="ln">The race</span></a></li>
 <li><a href="leaderboard.html" data-keep><span class="n" aria-hidden="true">06</span><span class="sn" aria-hidden="true">Board</span><span class="ln">The leaderboard</span></a></li>
 <li><a href="about.html" data-keep><span class="n" aria-hidden="true">&#8226;</span><span class="sn" aria-hidden="true">About</span><span class="ln">About the numbers</span></a></li>
-<li><a href="../index.html"><span class="n" aria-hidden="true">&#8599;</span><span class="sn" aria-hidden="true">Explorer</span><span class="ln">Open the explorer</span></a></li>
 </ul>
 </nav>
 <button class="qpill" id="qpill" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="qpop"><span class="qdot" aria-hidden="true"></span><span class="ql">Blood Street</span><span class="qd">2Wiki</span><svg class="i-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-<button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="nav" aria-label="Chapters"><svg class="i-menu" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="i-close" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+</div>
 <div class="qpop" id="qpop" role="dialog" aria-label="Pick a question" hidden>
 <p class="qpop-h">Pick a question <span>every chapter follows it</span></p>
 <div class="qgrid">
@@ -95,7 +103,17 @@
 </main>
 <footer class="foot">
 <a class="next" href="race.html" data-keep><span class="k">Next chapter</span><span class="t">The race <span class="ar" aria-hidden="true">&#8594;</span></span></a>
-<p class="fine">The project&#8217;s numbers come from its own records and never from test questions; published systems&#8217; numbers come from their own papers. <a href="about.html" data-keep>About the numbers</a><a href="../index.html">Open the explorer</a></p>
+<p class="fine">The project&#8217;s numbers come from its own records and never from test questions; published systems&#8217; numbers come from their own papers.</p>
+<div class="site-footer">
+<span class="fb">Second Hop</span>
+<nav class="footer-nav" aria-label="Site">
+<a href="index.html" data-keep>Guided tour</a>
+<a href="../index.html#pipeline" data-xcase>Graph</a>
+<a href="../index.html#recorded" data-xcase>Experiments</a>
+<a href="../index.html#method" data-xcase>Methods</a>
+<a href="about.html" data-keep>About the numbers</a>
+</nav>
+</div>
 </footer>
 </body>
 </html>

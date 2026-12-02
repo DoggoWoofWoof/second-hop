@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="assets/galaxy.css?v=3">
   <link rel="stylesheet" href="assets/pipeline.css?v=2">
   <link rel="stylesheet" href="assets/trained.css?v=1">
-  <link rel="stylesheet" href="assets/door.css?v=1">
+  <link rel="stylesheet" href="assets/door.css?v=2">
   <script defer src="assets/examples.js"></script>
   <script defer src="assets/pipeline-data.js"></script>
   <script defer src="assets/retrieval.js?v=4"></script>
@@ -29,6 +29,7 @@
   <script defer src="assets/experiments.js?v=4"></script>
   <script defer src="assets/trained-data.js?v=1"></script>
   <script defer src="assets/trained-ui.js?v=1"></script>
+  <script defer src="assets/site-links.js?v=1"></script>
   <script defer src="assets/app.js?v=11"></script>
 </head>
 <body id="top">
@@ -44,6 +45,7 @@
         <span>Second Hop</span>
       </a>
       <nav class="site-nav" aria-label="Main navigation">
+        <a href="tour/index.html" data-site-tour>Tour</a>
         <a href="#pipeline">Graph</a>
         <a href="#recorded" data-open-research>Experiments</a>
         <a href="#method" data-open-research>Methods</a>
@@ -56,7 +58,7 @@
     <nav class="door" aria-label="Two ways in">
       <p class="door-lead"><span class="signal" aria-hidden="true"></span><span>New here? A six-chapter tour of one search takes two to three minutes.</span></p>
       <div class="door-ways">
-        <a class="door-tour" href="tour/index.html">Take the guided tour <span aria-hidden="true">→</span></a>
+        <a class="door-tour" href="tour/index.html" data-site-tour>Take the guided tour <span aria-hidden="true">→</span></a>
         <a class="door-explore" href="#pipeline">Explore it yourself <span aria-hidden="true">↓</span></a>
       </div>
     </nav>
@@ -259,6 +261,19 @@
       <noscript><p class="galaxy-loading">Enable JavaScript to explore the passage graph.</p></noscript>
     </section>
   </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <span>Second Hop</span>
+      <nav class="footer-nav" aria-label="Site">
+        <a href="tour/index.html" data-site-tour>Guided tour</a>
+        <a href="#pipeline">Graph</a>
+        <a href="#recorded" data-open-research>Experiments</a>
+        <a href="#method" data-open-research>Methods</a>
+        <a href="tour/about.html">About the numbers</a>
+      </nav>
+    </div>
+  </footer>
 
   <dialog class="flow-dialog research-dialog" id="research" aria-label="Recorded experiments and methods">
     <div class="dialog-head">
