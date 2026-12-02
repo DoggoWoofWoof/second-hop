@@ -296,11 +296,11 @@
     next.top = Math.max(0, pill.bottom - field.top - 30);
     const rail = 40;
     if (wide.matches) {
-      next.bottom = Math.max(0, (field.bottom - foot.top) * .95);
+      next.bottom = Math.max(0, (field.bottom - foot.top) * (!drawerOn && T.currentStage() === 0 ? .4 : .95));
       next.right = drawerOn ? drawer.offsetWidth + 28 : !chart.hidden && view === "side" ? chart.offsetWidth + rail : rail;
     } else if (!drawerOn) {
       next.bottom = Math.min(field.bottom - foot.top, field.height * .46);
-      next.top += !chart.hidden && view === "side" ? Math.min(chart.offsetHeight, field.height * .45) : 0;
+      next.top += !chart.hidden && view === "side" ? Math.min(chart.offsetHeight, field.height * .46) : 0;
       next.right = 20;
     }
     scene.setInsets(next);
@@ -355,6 +355,7 @@
     scene.flash(null);
     lit(null);
     stat(null);
+    foundState.touched = false;
   }
   // numbered badges on a top-five list; answer passages get a ring and a label that says where they moved from
   function topFive(f, list, name, before, beforeName) {
@@ -369,21 +370,480 @@
   }
 
   // ====================================================================================================================
+  // helpers of the chapters that start from the whole corpus: the evidence counter, the pool's hop waves, why a link is
+  // there, what the model is scored on, and the scores moving live. Every number is read from the trained run on screen
+  // (T.raw()) or from its recorded input breakdown (T.details()); the only thing drawn rather than recorded is the path a
+  // score takes between its two recorded ends (encoder alone -> after the neighbour pass), and the page says so.
+  const TD = window.SECOND_HOP_TRAINED_DATA, LK = window.SECOND_HOP_LINKS;
+  const R = () => T.raw();
+  const view = v => { if (stageBody.dataset.view !== v) { setView(v); refit(); } };
+  const fix = (v, d = 2) => (Math.abs(v) < 5 * 10 ** -(d + 1) ? 0 : v).toFixed(d);
+  const sgn = (v, d = 2) => { const x = Math.abs(v) < 5 * 10 ** -(d + 1) ? 0 : v; return (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(d); };
+  const goldNodes = data => [...data.gold].map(id => data.byId.get(id)).filter(Boolean);
+  const kindsOf = data => [data.structural, "N", "K"];
+  const unclose = () => { if (viewSpec) { viewSpec = null; refit(true); } };
+
+  // "Evidence found n / g": a counter beside the caption that follows the story chapter by chapter
+  const foundEl = h("p", "found"), foundLab = h("span", "found-lab"), foundPips = h("span", "found-pips"), foundNum = h("b", "found-n"), foundSub = h("small", "found-sub");
+  foundEl.hidden = true;
+  foundEl.append(foundLab, foundPips, foundNum, foundSub);
+  statEl.after(foundEl);
+  const foundState = { shown: 0, touched: false, sub: "" };
+  function foundShow(n, sub) {
+    const g = facts?.golds ?? 0;
+    foundState.touched = true;
+    if (!foundEl.hidden && foundState.shown === n && (sub == null || sub === foundState.sub)) return;
+    foundEl.hidden = false;
+    foundState.shown = n;
+    foundLab.textContent = facts?.entity ? "Answers found" : "Evidence found";
+    foundNum.textContent = n + " / " + g;
+    foundEl.classList.toggle("is-full", g > 0 && n >= g);
+    if (g <= 12) {
+      if (foundPips.children.length !== g) foundPips.replaceChildren(...Array.from({ length: g }, () => h("i")));
+      [...foundPips.children].forEach((pip, i) => pip.classList.toggle("on", i < n));
+    } else foundPips.replaceChildren();
+    if (sub != null) { foundState.sub = sub; foundSub.textContent = sub; }
+  }
+  function found(n, sub) {   // ticks up to n, one passage at a time
+    const from = foundEl.hidden ? 0 : foundState.shown;
+    foundState.touched = true;
+    if (from >= n || motion.matches) { foundShow(n, sub); return; }
+    foundShow(from, sub);
+    for (let k = from + 1; k <= n; k++) later((k - from) * 320, () => foundShow(k));
+  }
+  function foundHide() { foundEl.hidden = true; foundState.shown = 0; foundState.touched = false; }
+
+  // why a link is there: the rule that fired, in the sentence the explorer's own inspector uses
+  function why(edge, type) {
+    const { data } = R();
+    const title = id => data.titles.get(id) ?? "Passage " + id;
+    if (type === "T" && edge.relations?.length) return edge.relations.map(([a, b, rel]) => title(a) + " → " + rel + " → " + title(b)).join(" · ");
+    const names = type === "N" ? (data.names[edge.key]?.names ?? []) : LK.terms(edge, type, edge.a);
+    return LK.explanation(edge, type, { [edge.key]: names });
+  }
+  function kindStats(data) {   // per kind of link: how many passages joined the pool through it, and how many of those are answers
+    const parts = kindsOf(data), out = {};
+    for (const [key, [, type]] of Object.entries(data.expansion)) {
+      const kind = parts[type];
+      out[kind] ??= { joined: 0, golds: 0 };
+      out[kind].joined++;
+      if (data.gold.has(Number(key))) out[kind].golds++;
+    }
+    return out;
+  }
+  function exampleEdge(data, kind, used = new Set()) {   // a real link of this kind: first one that brought an answer into the pool, else one beside an answer or a seed; never one already shown for another kind
+    const parts = kindsOf(data);
+    for (const id of data.gold) {
+      const via = data.expansion[id];
+      if (via && parts[via[1]] === kind) {
+        const edge = data.edges.get(TD.edgeKey(via[0], id));
+        if (edge?.types.includes(kind) && !used.has(edge.key)) return { edge, from: via[0], to: id, brought: true };
+      }
+    }
+    const score = e => 4 * Number(e.a.supporting || e.b.supporting) + 2 * Number(data.seedIds.has(e.a.id) || data.seedIds.has(e.b.id)) +
+      (kind === "N" ? Number(Boolean(data.names[e.key]?.names?.length)) : kind === "K" ? (e.cosine ?? 0) : 0) +
+      (used.has(e.key) ? -20 : 0) + (e.types.length === 1 ? 1.5 : 0);
+    const best = data.graph.pairs.filter(e => e.types.includes(kind)).sort((a, b) => score(b) - score(a))[0];
+    return best ? { edge: best, from: best.a.id, to: best.b.id, brought: false } : null;
+  }
+
+  // ---------- the pool: the search hits first, then the links' hop waves, with the count running
+  const poolValues = data => new Map(data.graph.nodes.map(node => [node.id, data.seedIds.has(node.id) ? 1 : node.base ? .35 : 0]));
+  const baseSize = data => data.graph.nodes.filter(node => node.base).length;
+  const baseGolds = data => data.graph.nodes.filter(node => node.base && node.supporting).length;
+  function poolBase(f) {
+    const { data } = R();
+    const base = baseSize(data);
+    scene.setSignal({ values: poolValues(data), paths: [], focus: null });
+    stat(base, f.unit + " in the pool", f.corpus);
+    found(baseGolds(data), "in the " + base + " best search hits");
+    say("The search keeps its **" + base + " best hits** and sets the rest aside: **" + num(f.corpus) + " → " + base + "**.");
+  }
+  function poolWaves(f) {
+    const { data } = R();
+    const parts = kindsOf(data), base = baseSize(data), hops = data.construction.setting.hops;
+    const waves = Array.from({ length: hops }, () => []);
+    for (const [key, [from, type, hop]] of Object.entries(data.expansion)) {
+      const id = Number(key), edge = data.edges.get(TD.edgeKey(from, id));
+      if (edge && edge.types.includes(parts[type]) && waves[hop - 1]) waves[hop - 1].push({ edge, from, id, kind: parts[type], amount: 1 });
+    }
+    const values = poolValues(data);
+    let pool = base, got = baseGolds(data);
+    scene.setSignal({ values: new Map(values), paths: [], focus: null });
+    stat(base, f.unit + " in the pool", base);
+    found(got, "in the " + base + " best search hits");
+    say("The search hits are the start. Now each of them lends the pool its **links**: every hop adds the " + f.unit + " they reach.");
+    const gap = 2300;
+    waves.forEach((wave, i) => later(900 + i * gap, () => {
+      const paths = wave.slice().sort((a, b) => Number(b.edge.a.supporting || b.edge.b.supporting) - Number(a.edge.a.supporting || a.edge.b.supporting)).slice(0, 26);
+      for (const item of wave) values.set(item.id, .78);
+      const before = pool;
+      pool += wave.length;
+      const fresh = wave.filter(item => data.gold.has(item.id));
+      got += fresh.length;
+      scene.setSignal({ values: new Map(values), paths, focus: null });
+      stat(pool, f.unit + " in the pool", before);
+      found(got, "in the pool so far");
+      fresh.slice(0, 4).forEach((item, k) => put({ type: "ring", id: item.id, color: GOLD, r: 13, label: data.titles.get(item.id), sub: "answer · " + kindName(item.kind) + ", hop " + (i + 1), delay: 500 + k * 220 }));
+      const byKind = {};
+      for (const item of wave) byKind[item.kind] = (byKind[item.kind] ?? 0) + 1;
+      lit(Object.keys(byKind));
+      const said = Object.entries(byKind).sort((a, b) => b[1] - a[1]).map(([kind, n]) => "**" + num(n) + "** through " + chips(kind));
+      say("Hop " + (i + 1) + " of " + hops + ": " + (wave.length ? num(wave.length) + " more " + f.unit + " join, " + said.join(", ") + "." : "nothing new is reached."));
+    }));
+    later(900 + hops * gap, () => {
+      scene.setSignal(null);
+      lit(null);
+      annClear();
+      stat(f.pool, f.unit + " in the pool", pool);
+      found(f.goldsInPool, "in the pool");
+      say("**" + num(f.corpus) + " → " + num(f.pool) + ".** " + base + " search hits plus " + num(f.pool - base) + " linked in; **" + f.goldsInPool + " of the " + f.golds + "** " + noun(f) +
+        (f.goldsInPool === 1 ? " is" : " are") + " inside, against " + baseGolds(data) + " in the hits alone.");
+    });
+  }
+
+  // ---------- why each kind of link is there: one real link of each, with the rule that fired
+  function reasonsStep(f) {
+    view("side");
+    T.go(1, false);
+    const { data } = R();
+    const stats = kindStats(data);
+    const kinds = ["S", "R", "T", "N", "K"].filter(k => f.families.includes(k));
+    panel("Why a link is there", "Real links of this pool");
+    chart.append(h("p", "bc-say", "Every line on the graph is a rule that fired, not a guess. One real link of each kind, and the reason it exists:"));
+    const list = h("ol", "bw-list");
+    const shown = new Set();
+    const picks = kinds.map(kind => {
+      const ex = exampleEdge(data, kind, shown);
+      if (ex) shown.add(ex.edge.key);
+      return { kind, ex };
+    });
+    const answers = f.entity ? "answer" : "evidence";
+    const rows = picks.map(({ kind, ex }, i) => {
+      const item = h("li", "bw-row");
+      item.style.setProperty("--k", families[kind].color);
+      const button = h("button");
+      button.type = "button";
+      const top = h("span", "bw-top");
+      const s = stats[kind];
+      top.append(h("i", "bw-dot"), h("b", "", families[kind].label), h("small", "", "+" + num(s?.joined ?? 0) + " joined" + (s?.golds ? " · " + s.golds + " " + answers + (s.golds > 1 && f.entity ? "s" : "") : "")));
+      button.append(top);
+      if (ex) button.append(h("span", "bw-ends", data.titles.get(ex.from) + "  ↔  " + data.titles.get(ex.to)));
+      const body = h("span", "bw-body");
+      const inner = h("span", "bw-inner");
+      if (ex) inner.append(h("span", "bw-why", why(ex.edge, kind)), ...(ex.brought ? [h("em", "bw-brought", "This link brought an " + answers + " passage into the pool.")] : []));
+      else inner.append(h("span", "bw-why", "This pool holds no link of this kind."));
+      body.append(inner);
+      button.append(body);
+      button.setAttribute("aria-expanded", "false");
+      button.addEventListener("click", () => { token++; clearTimers(); show(i); });
+      item.append(button);
+      list.append(item);
+      return { item, button };
+    });
+    chart.append(list);
+    chart.append(h("p", "bc-note", "Click a row to see its link on the graph. Counts: passages that joined this pool through that kind of link, and how many of them are needed."));
+    function show(i) {
+      const { kind, ex } = picks[i];
+      rows.forEach((row, j) => { row.item.classList.toggle("is-on", j === i); row.button.setAttribute("aria-expanded", String(j === i)); });
+      annClear();
+      scene.flash([kind], 2800);
+      lit([kind]);
+      const color = families[kind].color;
+      if (!ex) { unclose(); say("{" + kind + ":" + kindName(kind) + "}: none in this pool."); return; }
+      const na = data.titles.get(ex.from), nb = data.titles.get(ex.to);
+      closeUp([ex.from, ex.to], .36);
+      put({ type: "ring", id: ex.from, color, r: 12, pulse: false, label: na, delay: 150 });
+      put({ type: "ring", id: ex.to, color, r: 12, pulse: false, label: nb, delay: 550 });
+      put({ type: "thread", from: ex.from, to: ex.to, color, dur: 1000, delay: 250 });
+      say("{" + kind + ":" + kindName(kind) + "} — " + esc(why(ex.edge, kind)) + (ex.brought ? " It brought **" + esc(nb) + "** into the pool." : ""));
+    }
+    show(0);
+    kinds.forEach((_, i) => { if (i) later(i * 3800, () => show(i)); });
+    later(kinds.length * 3800, () => {
+      rows.forEach(row => { row.item.classList.remove("is-on"); row.button.setAttribute("aria-expanded", "false"); });
+      annClear();
+      lit(kinds);
+      unclose();
+      say("**" + kinds.length + " kinds of link** join this pool, each by its own rule. A ranker may read any of them; the next chapters show how.");
+    });
+  }
+
+  // ---------- what the model is scored on: the recorded input blocks, one group at a time, for one passage
+  const GROUPS = [
+    ["From the search", ["rank", "dense_cos"], "Before any graph: what the two searches already know about each candidate."],
+    ["From the seeds", ["topo_STRUCT", "depth_STRUCT", "SEED"], "How close a candidate sits to the seeds, by distance and by meaning."],
+    ["From the walks", ["WALK", "DISTS", "WALKF"], "How many routes reach a candidate from the seeds, along each kind of link."],
+    ["Learned", ["SEMB", "CHAIN"], "What the model works out for itself from the question and the passage."],
+  ];
+  function pickCandidate(f, data) {
+    const far = farthest(f);
+    return data.byId.get(far?.id ?? f.gold.find(g => g.inPool)?.id ?? f.seedList[0]?.id) ?? null;
+  }
+  function featuresStep(f, k) {
+    view("side");
+    T.go(2, false);
+    const { data } = R();
+    const mine = token, last = k === 4;
+    const cand = pickCandidate(f, data);
+    if (cand) T.select(cand.id, {});
+    panel(last ? "What each input is worth" : GROUPS[k][0], "What it is scored on · " + (k + 1) + " of 5");
+    const lead = h("p", "bc-say");
+    if (cand && !last) lead.append(document.createTextNode("Reading the inputs of "), h("b", "", cand.title), document.createTextNode(" (" + lookupNote(f, lookup(f, cand.id)) + ")."));
+    else if (last) lead.textContent = "Take one input away, let the same checkpoint rerank the same pool, and see what is lost.";
+    chart.append(lead);
+    const host = h("div", last ? "bf-worth" : "bf-list");
+    chart.append(host);
+    say(last ? "Which inputs carry the ranking? Each row removes one for every candidate; nothing is retrained." : GROUPS[k][2]);
+    T.details().then(ins => {
+      if (mine !== token || !cand) return;
+      if (last) { worth(ins); return; }
+      const keys = GROUPS[k][1].filter(key => ins.blocks[key]);
+      if (!keys.length) { host.append(h("p", "bc-note", "This run records no inputs of this kind.")); return; }
+      const cards = keys.map(key => {
+        const cols = ins.blocks[key], width = cols.length;
+        const [raw, z] = key === "SEMB" ? ins.readouts.gnn_SEMB : key === "CHAIN" ? ins.readouts.gnn_chains : ins.readouts[key];
+        const at = cand.row * width;
+        const entries = cols.map(([name, formula], j) => ({ name, formula, raw: raw[at + j], z: z ? z[at + j] : raw[at + j] }))
+          .sort((a, b) => Math.abs(b.z) - Math.abs(a.z)).slice(0, 4);
+        const el = h("article", "bf-card");
+        const top = h("header");
+        top.append(h("h4", "", T.blocks[key][0]), h("small", "", width + (width === 1 ? " value" : " values")));
+        el.append(top, h("p", "bf-desc", T.blocks[key][1]));
+        const bars = h("div", "bf-bars"), fills = [];
+        for (const e of entries) {
+          const line = h("div", "bf-line");
+          const name = h("abbr", "", e.name.replaceAll("_", " "));
+          name.title = e.formula;
+          const track = h("span", "bf-track"), fill = h("i", e.z < 0 ? "neg" : "");
+          track.append(fill);
+          fills.push(() => { const w = Math.min(50, Math.abs(e.z) / 3 * 50); fill.style.width = w + "%"; fill.style.left = (e.z < 0 ? 50 - w : 50) + "%"; });
+          line.append(name, track, h("em", "", sgn(e.z) + " z"), h("small", "", fix(e.raw, 3)));
+          bars.append(line);
+        }
+        el.append(bars, h("p", "bf-foot", width > entries.length ? "The " + entries.length + " of " + width + " values that stand out most for this passage." : "z compares the value to the retrieved passages."));
+        host.append(el);
+        return { key, el, fills };
+      });
+      cards.forEach((c, i) => later(250 + i * 1900, () => {
+        for (const other of cards) other.el.classList.toggle("is-now", other === c);
+        c.el.classList.add("is-on");
+        afterPaint(() => c.fills.forEach(fn => fn()));
+        T.showInput(c.key);
+        say("**" + T.blocks[c.key][0] + ".** " + T.blocks[c.key][1]);
+        chart.scrollTo({ top: Math.max(0, c.el.offsetTop - 90), behavior: motion.matches ? "auto" : "smooth" });
+      }));
+    }).catch(() => { if (mine === token) host.append(h("p", "bc-note", "The input breakdown could not be loaded.")); });
+
+    function worth(ins) {
+      const golds = goldNodes(data), g = golds.length;
+      const readout = ranked => ({ top5: golds.filter(n => ranked.positions[n.row] <= 5).length, mean: golds.reduce((s, n) => s + ranked.positions[n.row], 0) / Math.max(1, g) });
+      const full = readout(data.ranks.gnn);
+      const items = Object.keys(ins.blocks).filter(key => ins.ablations[key]).map(key => {
+        const s = readout(ins.ablations[key][1]);
+        return { key, ...s, loss: s.mean - full.mean };
+      }).sort((a, b) => b.loss - a.loss);
+      if (!items.length) { host.append(h("p", "bc-note", "This run records no removal tests.")); return; }
+      const max = Math.max(1e-9, ...items.map(it => Math.abs(it.loss)));
+      const rows = items.map(it => {
+        const line = h("div", "bf-w");
+        const bar = h("span", "bf-wbar"), fill = h("i", it.loss < 0 ? "neg" : "");
+        bar.append(fill);
+        line.append(h("b", "", T.blocks[it.key][0]), bar, h("em", "", sgn(it.loss, 1) + " places"), h("small", "", "avg answer rank " + fix(full.mean, 1) + " → " + fix(it.mean, 1) + " · top five " + it.top5 + "/" + g));
+        host.append(line);
+        return { line, fill, width: Math.abs(it.loss) / max * 100 };
+      });
+      host.append(h("p", "bc-note", "Recorded, not retrained: the input is removed for every candidate and the GNN reranks the same pool. Full model: average answer rank " + fix(full.mean, 1) + ", " + full.top5 + " of " + g + " in its top five."));
+      found(full.top5, "GNN top five, every input");
+      rows.forEach((r, i) => later(300 + i * 260, () => { r.line.classList.add("is-on"); afterPaint(() => { r.fill.style.width = r.width + "%"; }); }));
+      const top = items[0];
+      later(300 + rows.length * 260, () => say("**" + T.blocks[top.key][0] + "** carries the most here: without it the answers’ average rank slips from **" + fix(full.mean, 1) + "** to **" + fix(top.mean, 1) + "**."));
+    }
+  }
+
+  // ---------- the scores, live: encoder alone -> after the neighbour pass; the answer passages climb as the numbers move
+  function liveRanks(a, b, p) {
+    const n = a.length, vals = new Float32Array(n);
+    for (let i = 0; i < n; i++) vals[i] = a[i] + (b[i] - a[i]) * p;
+    const order = Array.from(vals.keys()).sort((x, y) => vals[y] - vals[x] || x - y);
+    const positions = new Uint32Array(n);
+    order.forEach((row, place) => { positions[row] = place + 1; });
+    return { vals, order, positions };
+  }
+  function scoreRows(data) {   // the answers, then the best of each reader: enough rows to see who climbs
+    const { local, gnn } = data.ranks;
+    const picked = new Set(goldNodes(data).sort((a, b) => gnn.positions[a.row] - gnn.positions[b.row]).slice(0, 6).map(n => n.row));
+    for (const r of [...gnn.order.slice(0, 8), ...local.order.slice(0, 4)]) { if (picked.size >= 10) break; picked.add(r); }
+    return [...picked].map(r => data.graph.nodes[r]);
+  }
+  function scoresStep(f, k) {
+    view("side");
+    T.go(3, false);
+    const { data } = R();
+    const { local, gnn, rrf } = data.ranks;
+    const mine = token;
+    const rows = scoreRows(data), golds = goldNodes(data);
+    const climber = golds.slice().sort((a, b) => (local.positions[b.row] - gnn.positions[b.row]) - (local.positions[a.row] - gnn.positions[a.row]))[0] ?? rows[0];
+    if (climber) T.select(climber.id, {});
+    const ends = rows.flatMap(nd => [local.values[nd.row], gnn.values[nd.row]]);
+    const lo = Math.min(...ends), hi = Math.max(...ends), span = Math.max(1e-9, hi - lo);
+    const top5 = live => golds.filter(n => live.positions[n.row] <= 5).length;
+    const sub = nd => (nd.supporting ? (f.entity ? "answer" : "evidence") + " · " : "") + "first search #" + rrf.positions[nd.row];
+
+    if (k === 2) {   // where a final score comes from: encoder + the neighbours' correction
+      panel("Where a score comes from", "Scores · 3 of 3");
+      chart.append(h("p", "bc-say", "The final score is the encoder’s own score plus a correction learned from the neighbours."));
+      const table = h("div", "bs-table");
+      const headRow = h("div", "bs-tr bs-th");
+      headRow.append(h("span", "", "Passage"), h("span", "", "Encoder"), h("span", "", "Correction"), h("span", "", "Final"));
+      table.append(headRow);
+      const maxCor = Math.max(1e-9, ...rows.map(nd => Math.abs(gnn.values[nd.row] - local.values[nd.row])));
+      const subs = [];
+      const lines = rows.slice().sort((a, b) => gnn.positions[a.row] - gnn.positions[b.row]).map((nd, i) => {
+        const enc = local.values[nd.row], fin = gnn.values[nd.row], cor = fin - enc;
+        const tr = h("div", "bs-tr" + (nd.supporting ? " is-gold" : ""));
+        tr.style.setProperty("--i", String(i));
+        const name = h("span", "bs-name");
+        name.append(h("b", "", nd.title));
+        const small = h("small", "", sub(nd));
+        name.append(small);
+        subs.push([nd, small]);
+        const bar = h("span", "bs-cor"), fill = h("i", cor < 0 ? "neg" : "");
+        bar.append(fill, h("em", "", sgn(cor)));
+        const w = Math.abs(cor) / maxCor * 50;
+        fill.style.left = (cor < 0 ? 50 - w : 50) + "%";
+        fill.dataset.w = w.toFixed(1);
+        tr.append(name, h("span", "bs-num", fix(enc)), bar, h("span", "bs-num bs-fin", fix(fin) + " · #" + gnn.positions[nd.row]));
+        table.append(tr);
+        return { tr, fill };
+      });
+      chart.append(table);
+      chart.append(h("p", "bc-note", "Encoder: the GNN’s score from the passage’s own inputs. Correction: what its neighbours’ messages add. Both recorded; final = encoder + correction."));
+      lines.forEach((l, i) => later(200 + i * 160, () => { l.tr.classList.add("is-on"); afterPaint(() => { l.fill.style.width = l.fill.dataset.w + "%"; }); }));
+      found(golds.filter(n => gnn.positions[n.row] <= 5).length, "GNN top five, after the neighbours");
+      if (climber) say("Take **" + esc(climber.title) + "**: encoder **" + fix(local.values[climber.row]) + "**, correction **" + sgn(gnn.values[climber.row] - local.values[climber.row]) + "**, final **" + fix(gnn.values[climber.row]) + "** — " + (local.positions[climber.row] === gnn.positions[climber.row] ? "rank stays #" + gnn.positions[climber.row] : "rank #" + local.positions[climber.row] + " → #" + gnn.positions[climber.row]) + ".");
+      T.details().then(ins => {
+        if (mine !== token) return;
+        for (const [nd, small] of subs) {
+          const m = ins.neighbours[nd.row]?.[0];
+          if (!m) continue;
+          const [from, mask, alt] = m;
+          small.textContent = sub(nd) + " · strongest neighbour: " + (data.titles.get(from) ?? "#" + from) + " (" + TD.kinds(data.structural, mask).map(kindName).join(", ") + ") " + sgn(alt - gnn.values[nd.row]) + " if removed";
+        }
+      }).catch(() => {});
+      return;
+    }
+
+    panel("Scores, live", "Scores · " + (k + 1) + " of 3");
+    chart.append(h("p", "bc-say", k === 0 ? "Each candidate gets a score from its own inputs alone: the GNN’s encoder." : "Every candidate now reads its neighbours. Watch the scores move and the order change."));
+    const ROWH = 46;
+    const list = h("ol", "bs-list");
+    list.style.height = rows.length * ROWH + "px";
+    const els = rows.map(nd => {
+      const li = h("li", "bs-row" + (nd.supporting ? " is-gold" : ""));
+      li.style.height = ROWH + "px";
+      const rk = h("b", "bs-rank"), name = h("span", "bs-name"), fill = h("i"), val = h("em", "bs-val");
+      name.append(h("b", "", nd.title), h("small", "", sub(nd)));
+      const bar = h("span", "bs-bar");
+      bar.append(fill);
+      li.append(rk, name, bar, val);
+      list.append(li);
+      return { nd, li, rk, fill, val };
+    });
+    chart.append(list);
+    const note = h("p", "bc-note", k === 0 ? "Scores are the model’s own, recorded. Rank is among all " + num(data.pool.length) + " candidates." :
+      "Both ends are recorded scores: the encoder alone, and after the neighbour pass. The path between them is drawn to show the change, not a recorded step.");
+    chart.append(note);
+    function paint(p) {
+      const live = liveRanks(local.values, gnn.values, p);
+      const order = els.map((_, i) => i).sort((a, b) => live.vals[els[b].nd.row] - live.vals[els[a].nd.row]);
+      order.forEach((idx, place) => { els[idx].li.style.transform = "translateY(" + place * ROWH + "px)"; });
+      for (const e of els) {
+        const s = live.vals[e.nd.row];
+        e.rk.textContent = "#" + live.positions[e.nd.row];
+        e.fill.style.width = ((s - lo) / span * 100).toFixed(1) + "%";
+        e.val.textContent = fix(s);
+        e.li.classList.toggle("in-five", live.positions[e.nd.row] <= 5);
+      }
+      foundShow(top5(live), k === 0 ? "GNN encoder alone, top five" : "top five as the scores move");
+      return live;
+    }
+    const pulse = (p, paths) => {   // the graph's brightness follows the interpolated order; the neighbours' messages travel
+      const live = liveRanks(local.values, gnn.values, p);
+      scene.setSignal({ values: new Map(data.graph.nodes.map(nd => [nd.id, 1 / (1 + (live.positions[nd.row] - 1) * .1)])), paths, focus: climber?.id ?? null });
+    };
+    paint(0);
+    pulse(0, []);
+    if (k === 0) {
+      say("Alone, the encoder holds **" + top5(liveRanks(local.values, gnn.values, 0)) + " of the " + f.golds + "** " + noun(f) + " in its top five. Nothing has read a neighbour yet.");
+      return;
+    }
+    say("Messages travel along the links; each candidate’s score gets a correction. Encoder alone: **" + top5(liveRanks(local.values, gnn.values, 0)) + "** of the " + f.golds + " in the top five.");
+    const dur = motion.matches ? 0 : 3600, t0 = performance.now() + 700;
+    const tick = now => {
+      if (mine !== token || !chart.isConnected) return;
+      const t = dur ? clamp((now - t0) / dur, 0, 1) : 1;
+      paint(ease(t));
+      if (t < 1) rafId = requestAnimationFrame(tick); else done();
+    };
+    const done = () => {
+      const n = top5(liveRanks(local.values, gnn.values, 1)), was = top5(liveRanks(local.values, gnn.values, 0));
+      say("After the neighbour pass the GNN holds **" + n + " of the " + f.golds + "** " + noun(f) + " in its top five" + (n !== was ? " (encoder alone: " + was + ")." : "."));
+    };
+    T.details().then(ins => {
+      if (mine !== token) return;
+      const msgs = (climber ? ins.neighbours[climber.row] ?? [] : []).slice(0, 6);
+      const paths = msgs.map(([from, , alt]) => { const edge = data.edges.get(TD.edgeKey(climber.id, from)); return edge ? { edge, from, amount: gnn.values[climber.row] - alt } : null; }).filter(Boolean);
+      if (paths.length) closeUp([climber.id, ...paths.map(p => p.from)], .6);
+      for (let i = 0; i < 4; i++) later(700 + i * 900, () => pulse(ease((i + 1) / 4), paths));
+    }).catch(() => { for (let i = 0; i < 4; i++) later(700 + i * 900, () => pulse(ease((i + 1) / 4), [])); });
+    if (dur) rafId = requestAnimationFrame(tick); else { paint(1); done(); }
+  }
+
+  // ====================================================================================================================
   // the chapters: each has a setup (the state of the graph) and steps (what scrolling reveals, one after another)
   const BEATS = [
     {
-      id: "thread", name: "Follow the thread", page: "thread", view: "graph",
-      setup(f) { setView("graph"); allLinks(); openDrawer(false, true); T.go(1); refit(); },
+      id: "haystack", name: "The haystack", page: "haystack", view: "graph",
+      setup(f) { setView("graph"); allLinks(); openDrawer(false, true); T.go(0, false); refit(); },
       steps: [
         f => {
-          const seeds = [...f.seedList].filter(s => s.rank).sort((a, b) => a.rank - b.rank).slice(0, 5);
-          seeds.forEach((s, i) => put({ type: "num", id: s.id, n: s.rank, color: VIOLET, delay: 300 + i * 160 }));
-          if (seeds[0]) put({ type: "ring", id: seeds[0].id, color: VIOLET, r: 12, label: seeds[0].title, sub: "closest to the question", delay: 400 });
-          say("A search for the question lights **" + f.seeds + " seeds**: the passages closest to it, out of **" + num(f.corpus) + "** " + f.unit + ".");
+          T.go(0, false);
+          stat(f.corpus, f.unit + " in the corpus", 0);
+          found(0, "nothing read yet");
+          say("This is the whole corpus: **" + num(f.corpus) + "** " + f.unit + ". Somewhere in it are the **" + f.golds + "** " + noun(f) + " the question needs, and reading every one is not an option.");
         },
         f => {
+          T.go(0, false);
+          const seeds = [...f.seedList].filter(s => s.rank).sort((a, b) => a.rank - b.rank);
+          closeUp(f.seedList.map(s => s.id), .52);
+          f.seedList.forEach((s, i) => put({ type: "ring", id: s.id, color: VIOLET, r: 10, pulse: false, faint: true, delay: 250 + i * 70 }));
+          seeds.slice(0, 5).forEach((s, i) => put({ type: "num", id: s.id, n: s.rank, color: VIOLET, delay: 500 + i * 160 }));
+          if (seeds[0]) put({ type: "ring", id: seeds[0].id, color: VIOLET, r: 13, label: seeds[0].title, sub: "closest to the question", delay: 600 });
+          stat(f.seeds, "search seeds", 0);
+          found(f.gold.filter(g => g.seed).length, "in the " + f.seeds + " search seeds");
+          say("Two searches read the question, one for **meaning** and one for **words**. Their best hits, the **" + f.seeds + " seeds**, light up.");
+        },
+      ],
+    },
+    {
+      id: "pool", name: "Build the pool", page: "haystack", view: "graph",
+      setup(f) { setView("graph"); allLinks(); openDrawer(false, true); refit(); },
+      steps: [
+        f => { T.go(1, false); poolBase(f); },
+        f => { T.go(1, false); poolWaves(f); },
+      ],
+    },
+    {
+      id: "thread", name: "Follow the thread", page: "thread", view: "graph",
+      count: () => 3,
+      setup(f) { setView("graph"); allLinks(); openDrawer(false, true); T.go(1, false); refit(); },
+      steps: [
+        f => {
+          view("graph"); T.go(1, false);
           const far = farthest(f);
           const seedHolds = f.gold.filter(g => g.seed).length;
+          found(seedHolds, "in the " + f.seeds + " search seeds");
           if (!far) {
             f.gold.filter(g => g.inPool).forEach((g, i) => put({ type: "ring", id: g.id, color: GOLD, r: 13, label: g.title, sub: "answer · " + lookupNote(f, g), delay: i * 140 }));
             say("The search seeds already hold **" + seedHolds + " of the " + f.golds + "** " + noun(f) + ". Here the links add little.");
@@ -398,8 +858,9 @@
             (far.dense ? ": the meaning search ranks it " + rankText(far.dense) + "." : ": neither search lists it."));
         },
         f => {
+          view("graph"); T.go(1, false);
           const far = farthest(f);
-          if (!far) { say("Links are how a second hop happens: a passage the question never matches, reached from one it does."); return; }
+          if (!far) { found(f.goldsInPool, "in the pool"); say("Links are how a second hop happens: a passage the question never matches, reached from one it does."); return; }
           const kind = far.via.kind;
           T.select(far.id, { seed: false });
           closeUp([far.via.from, far.id], .5);
@@ -407,58 +868,52 @@
           put({ type: "ring", id: far.id, color: GOLD, r: 13, label: far.title, sub: "reached by the link", delay: 1100 });
           put({ type: "thread", from: far.via.from, to: far.id, color: GOLD, label: families[kind]?.label ?? "link", dur: 1100, delay: 150 });
           lit([kind]);
-          say("**" + esc(far.title) + "** joined through " + withArticle(chip(kind)) + " from **" + esc(far.via.fromTitle) + "**. The link, not the question, found it.");
+          const edge = R().data.edges.get(TD.edgeKey(far.via.from, far.id));
+          const reason = edge ? why(edge, kind) : "";
+          found(f.gold.filter(g => g.seed).length, "in the search seeds");
+          later(1300, () => found(f.goldsInPool, "once the link is followed"));
+          say("**" + esc(far.title) + "** joined through " + withArticle(chip(kind)) + " from **" + esc(far.via.fromTitle) + "**. " + (reason ? esc(reason) + " " : "") + "The link, not the question, found it.");
         },
       ],
     },
     {
-      id: "haystack", name: "Shrink the haystack", page: "haystack", view: "graph",
-      setup(f) { setView("graph"); allLinks(); openDrawer(false, true); T.go(0); refit(); },
-      steps: [
-        f => {
-          T.go(0);
-          stat(f.corpus, f.unit + " in the corpus");
-          say("Somewhere in here are the **" + f.golds + "** " + noun(f) + " the question needs. Reading every one is not an option.");
-        },
-        f => {
-          T.go(1);
-          stat(f.pool, f.unit + " in the pool", f.corpus);
-          f.gold.filter(g => g.inPool).slice(0, 6).forEach((g, i) => put({ type: "ring", id: g.id, color: GOLD, r: 13, label: g.title, sub: f.entity ? "answer" : "evidence", delay: 1500 + i * 200 }));
-          say("The search seeds and what their links reach form a pool: **" + num(f.corpus) + " → " + num(f.pool) + "**. **" + f.goldsInPool + " of the " + f.golds + "** " + noun(f) +
-            (f.goldsInPool === 1 ? " is" : " are") + " inside, and every later step reads only these.");
-        },
-        f => {
-          T.go(1);
-          const kinds = ["S", "R", "T", "N", "K"].filter(k => f.families.includes(k));
-          const note = k => (families[k]?.title ?? k) + ": " + KIND_NOTE[k];
-          kinds.forEach((k, i) => later(i * 2800, () => {
-            scene.flash([k], 2600);
-            lit([k]);
-            say("Pool links, " + (i + 1) + " of " + kinds.length + ": " + chips(k) + " — " + (KIND_NOTE[k] ?? "") + ".");
-          }));
-          later(kinds.length * 2800, () => { lit(kinds); say("**" + kinds.length + " kinds of link** join the pool. A ranker may read any of them; the next chapters show what each one buys."); });
-          say("The pool is held together by links. Watch each kind draw itself in.");
-          void note;
-        },
-      ],
+      id: "why", name: "Why a link is there", page: "haystack", view: "side",
+      count: () => 1,
+      setup(f) { setView("side"); allLinks(); openDrawer(false, true); T.go(1, false); refit(); },
+      steps: [f => reasonsStep(f)],
+    },
+    {
+      id: "features", name: "What it is scored on", page: "rankers", view: "side",
+      count: () => 5,
+      setup(f) { setView("side"); allLinks(); openDrawer(false, true); T.go(2, false); refit(); },
+      steps: [f => featuresStep(f, 0), f => featuresStep(f, 1), f => featuresStep(f, 2), f => featuresStep(f, 3), f => featuresStep(f, 4)],
+    },
+    {
+      id: "scores", name: "Scores, live", page: "rankers", view: "side",
+      count: () => 3,
+      setup(f) { setView("side"); allLinks(); openDrawer(false, true); T.go(3, false); refit(); },
+      steps: [f => scoresStep(f, 0), f => scoresStep(f, 1), f => scoresStep(f, 2)],
     },
     {
       id: "rankers", name: "Meet the rankers", page: "rankers", view: "side",
-      setup(f) { setView("side"); allLinks(); openDrawer(false, true); T.go(1); T.lens("gnn"); ladders(f); refit(); },
+      setup(f) { setView("side"); allLinks(); openDrawer(false, true); T.go(1, false); T.lens("gnn"); ladders(f); refit(); },
       steps: [
         f => {
           T.go(1); setLane(["first"]);
           topFive(f, f.ladders.first, "first search", "rank", "first");
+          found(f.top5.first, "first search, top five");
           say("Before any model: the search’s own top five holds **" + f.top5.first + " of the " + f.golds + "** " + noun(f) + ". Gold rings are answers.");
         },
         f => {
           T.go(3); T.lens("mlp"); setLane(["mlp"]);
           topFive(f, f.ladders.mlp, "MLP", "rank", "first search");
+          found(f.top5.mlp, "MLP, top five");
           say("The **MLP** reads each candidate alone and holds **" + f.top5.mlp + "** of the " + f.golds + " " + noun(f) + " in its top five (first search: " + f.top5.first + ").");
         },
         f => {
           T.go(3); T.lens("gnn"); setLane(["gnn"]);
           topFive(f, f.ladders.gnn, "GNN", "mlp", "MLP");
+          found(f.top5.gnn, "GNN, top five");
           T.play();
           scene.flash(f.families, 2200);
           lit(f.families);
@@ -615,7 +1070,7 @@
   }
   function swapPanel(f) {
     if (!swapState.ds || swapState.f !== f.id) { swapState.ds = dsOf(f); swapState.f = f.id; swapState.tr = "rule"; }
-    const head = panel("Swap the links", "Chapter 4 · no retraining");
+    const head = panel("Swap the links", "Swap test · no retraining");
     dsTabs(head, swapState.ds, ds => { swapState.ds = ds; swapPanel(f); });
     const sw = S2.swap[swapState.ds];
     const hyp = swapState.ds !== "musique";
@@ -707,7 +1162,7 @@
   function raceStep(f, mode) { raceState.mode = mode; racePanel(f); }
   function racePanel(f) {
     if (!raceState.ds || raceState.f !== f.id) { raceState.ds = dsOf(f); raceState.f = f.id; }
-    const head = panel("The race", "Chapter 5 · time per question");
+    const head = panel("The race", "Time per question");
     dsTabs(head, raceState.ds, ds => { raceState.ds = ds; racePanel(f); });
     const r = S2.race[raceState.ds];
     const seg = h("div", "bc-seg bc-wrap");
@@ -787,7 +1242,7 @@
   const boardState = { ds: null };
   function boardPanel(f, pubOnly) {
     if (!boardState.ds || boardState.f !== f.id) { boardState.ds = dsOf(f); boardState.f = f.id; }
-    const head = panel("Beside published systems", "Chapter 6 · answer passages in the top five, out of 100");
+    const head = panel("Beside published systems", "Answer passages in the top five, out of 100");
     dsTabs(head, boardState.ds, ds => { boardState.ds = ds; boardPanel(f, false); });
     const ds = boardState.ds;
     const BD = S2.board;
@@ -1057,7 +1512,7 @@
 
   function chrome() {
     const beat = BEATS[curC], n = count(curC);
-    by("beat-n").textContent = "0" + (curC + 1);
+    by("beat-n").textContent = String(curC + 1).padStart(2, "0");
     by("beat-name").textContent = beat.name;
     const pips = by("beat-pips");
     if (pips.children.length !== n) pips.replaceChildren(...Array.from({ length: n }, () => h("i")));
@@ -1086,11 +1541,12 @@
     clearTimers();
     chrome();
     if (c !== BEATS.length - 1) hold = null;
-    if (!facts || stage.mode() !== "trained") { setView("graph"); annClear(); say("Loading the trained run…"); return; }
+    if (!facts || stage.mode() !== "trained") { setView("graph"); annClear(); foundHide(); say("Loading the trained run…"); return; }
     const beat = BEATS[c];
     if (newChapter) beat.setup(facts);
     reset();
     beat.steps[Math.min(s, beat.steps.length - 1)](facts);
+    if (!foundState.touched) foundHide();
     if (boardPanel.reveal && !(beat.id === "board" && s === 0)) boardPanel.reveal = null;
     if (beat.id === "board" && s === 1 && boardPanel.reveal && !newChapter) { const go = boardPanel.reveal; boardPanel.reveal = null; chart.replaceChildren(); void go; boardPanel(facts, false); }
     if (newChapter) refit(); else { setInsets(); }
@@ -1109,10 +1565,13 @@
       token++;
       clearTimers();
       reset();
+      foundHide();
       setView("graph");
       card.hidden = false;
       say("You are in the explorer: " + (mode === "walk" ? "the Walk lab runs PageRank on this pool." : "every link of the passage graph is open to you.") + " Drag, click, and open Details as you like.");
       by("beat-n").textContent = "—";
+      by("beat-name").textContent = mode === "walk" ? "The walk lab" : "The explorer";
+      by("beat-pips").replaceChildren();
       openDrawer(true);
     }   // coming back: the trained run reopens and its state event runs the chapter again
   }
@@ -1138,7 +1597,14 @@
     const changed = !facts || facts.id !== next.id;
     facts = next;
     markCards();
-    if (changed) { heroRun(facts); layoutTrack(); Object.keys(lanes).forEach(key => delete lanes[key]); }
+    if (changed) {
+      heroRun(facts);
+      // the chapters' step counts depend on the case, so the track's offsets move: keep the visitor on the same chapter and step
+      const keep = curC >= 0 && engaged ? [curC, curS] : null;
+      layoutTrack();
+      if (keep) scrollTo({ top: scrollFor(Math.min(keep[0], BEATS.length - 1), Math.min(keep[1], count(keep[0]) - 1)), behavior: "instant" });
+      Object.keys(lanes).forEach(key => delete lanes[key]);
+    }
     if (curC >= 0 && !free && (changed || engaged)) enter(curC, Math.min(curS, count(curC) - 1), true);
   });
 

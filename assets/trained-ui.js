@@ -1071,7 +1071,12 @@
     by("trained-back").addEventListener("click", () => go(stage - 1));
     next.addEventListener("click", () => go(stage === 4 ? 0 : stage + 1));
     for (const button of tabs) button.addEventListener("click", () => go(Number(button.dataset.trainedStep)));
-    return { open, close, go, select, pickEdge, currentStage: () => stage,
+    // The tour reads the run's own records through these (never to change them): the run data, the selected passage, the loaded
+    // input breakdown, and which input block the graph is showing.
+    const raw = () => data ? { data, selected, row: row(), inspection } : null;
+    const details = () => data ? detail(data).then(value => { if (!inspection && data) inspection = value; return value; }) : Promise.reject(new Error("no run"));
+    const showInput = key => { if (data && blocks[key] && stage === 2) { feature = key; compare = null; draw(); } };
+    return { open, close, go, select, pickEdge, currentStage: () => stage, raw, details, showInput, blocks,
       togglePool: () => go(stage ? 0 : 1), clear: () => { edgePick = termPick = null; if (data) draw(); },
       facts, play: () => { if (data && stage === 3) playMessages(); },
       lens: key => { if (data && (key === "mlp" || key === "gnn")) { modelLens = key; if (stage >= 2) draw(); } },
