@@ -130,7 +130,7 @@
       if (opt.tick) opt.tick(now);
       ctx.clearRect(0, 0, W, H);
       for (var pass = 0; pass < 2; pass++) {
-        ctx.fillStyle = pass ? "#f6dca0" : "#e9e4d8";
+        ctx.fillStyle = pass ? "#ffe4bf" : "#f5effb";
         for (var i = 0; i < stars.length; i++) {
           var s = stars[i];
           if (s.warm !== !!pass) continue;
@@ -218,7 +218,7 @@
       }
       if (pts.length < 2) return;
       [[7, 0.12], [1.8, 0.95]].forEach(function (st) {
-        ctx.globalAlpha = st[1]; ctx.strokeStyle = "#f3c34f"; ctx.lineWidth = st[0]; ctx.lineCap = "round";
+        ctx.globalAlpha = st[1]; ctx.strokeStyle = "#ffce8d"; ctx.lineWidth = st[0]; ctx.lineCap = "round";
         ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
         for (var j = 1; j < pts.length; j++) ctx.lineTo(pts[j][0], pts[j][1]);
         ctx.stroke();
@@ -230,23 +230,23 @@
       if (!geo) measure();
       var sc = w("scan"), fa = w("far"), th = w("thread"), cl = w("climb"), pg = w("ping"), fd = w("found");
       if (sc > 0 && sc < 1) {
-        ctx.globalAlpha = 0.5 * (1 - sc); ctx.strokeStyle = "#f3c34f"; ctx.lineWidth = 1.2;
+        ctx.globalAlpha = 0.5 * (1 - sc); ctx.strokeStyle = "#ffce8d"; ctx.lineWidth = 1.2;
         ctx.beginPath(); ctx.arc(geo.ox + geo.w * 0.5, geo.oy + 28, sc * Math.hypot(geo.w, geo.h) * 0.8, 0, 6.2832); ctx.stroke(); ctx.globalAlpha = 1;
       }
       ctx.font = monoF;
       geo.C.forEach(function (p, i) {
         var b = clamp((sc - 0.2 - i * 0.12) / 0.3, 0, 1);
-        star(ctx, p, 2.3, b * 0.9, "#ede7da");
-        if (b > 0.3 && top[i]) { ctx.globalAlpha = b * 0.75; ctx.fillStyle = "#a6aec0"; ctx.fillText("#" + top[i].rrf, p[0] + 8, p[1] - 7); ctx.globalAlpha = 1; }
+        star(ctx, p, 2.3, b * 0.9, "#f5effb");
+        if (b > 0.3 && top[i]) { ctx.globalAlpha = b * 0.75; ctx.fillStyle = "#bcb2ca"; ctx.fillText("#" + top[i].rrf, p[0] + 8, p[1] - 7); ctx.globalAlpha = 1; }
       });
       var ba = clamp((sc - 0.08) / 0.35, 0, 1);
-      star(ctx, geo.A, 3.4, ba, "#f3c34f"); ring(ctx, geo.A, 10, ba, "#f3c34f");
+      star(ctx, geo.A, 3.4, ba, "#ffce8d"); ring(ctx, geo.A, 10, ba, "#ffce8d");
       if (th > 0) thread(ctx, geo.A, geo.B, eio(th));
       var faint = fd > 0 ? 1 : 0.3 + fa * 0.35;
-      star(ctx, geo.B, 2 + fd * 1.6, faint, fd > 0 ? "#f3c34f" : "#ede7da");
-      if (fa > 0 && fd < 1) { var ph = (clock * 1.3) % 1; ring(ctx, geo.B, 6 + ph * 16, (1 - ph) * 0.6 * (1 - fd), "#ede7da", [2, 3]); }
-      if (pg > 0 && pg < 1) ring(ctx, geo.B, 8 + eo3(pg) * 46, 1 - pg, "#f3c34f");
-      ring(ctx, geo.B, 10, fd, "#f3c34f");
+      star(ctx, geo.B, 2 + fd * 1.6, faint, fd > 0 ? "#ffce8d" : "#f5effb");
+      if (fa > 0 && fd < 1) { var ph = (clock * 1.3) % 1; ring(ctx, geo.B, 6 + ph * 16, (1 - ph) * 0.6 * (1 - fd), "#f5effb", [2, 3]); }
+      if (pg > 0 && pg < 1) ring(ctx, geo.B, 8 + eo3(pg) * 46, 1 - pg, "#ffce8d");
+      ring(ctx, geo.B, 10, fd, "#ffce8d");
       // the words beside the picture
       var n = Math.round(clamp((clock - TL.type[0]) / (TL.type[1] - TL.type[0]), 0, 1) * sm.question.length);
       if (shown.typed !== n) { shown.typed = n; typed.textContent = sm.question.slice(0, n); }
@@ -838,25 +838,25 @@
           a = Math.max(s.a * fadeSky, v.lens * (1 - pz));
           if (a <= 0.01) return;
           x = lerp(s.x, C[0], eio(z)); y = lerp(s.y, C[1], eio(z));
-          ctx.globalAlpha = a; ctx.fillStyle = "#f3c34f"; ctx.beginPath(); ctx.arc(x, y, 1.3 + v.lens * 1.3, 0, 6.2832); ctx.fill();
+          ctx.globalAlpha = a; ctx.fillStyle = "#ffce8d"; ctx.beginPath(); ctx.arc(x, y, 1.3 + v.lens * 1.3, 0, 6.2832); ctx.fill();
           return;
         }
         if (fadeSky <= 0.01) return;
         x = C[0] + (s.x - C[0]) * scale; y = C[1] + (s.y - C[1]) * scale;
         if (x < -4 || y < -4 || x > H.W + 4 || y > H.H + 4) return;
-        ctx.globalAlpha = s.a * fadeSky * (1 - 0.45 * v.lens); ctx.fillStyle = "#e9e4d8";
+        ctx.globalAlpha = s.a * fadeSky * (1 - 0.45 * v.lens); ctx.fillStyle = "#f5effb";
         ctx.fillRect(x - 1, y - 1, 2, 2);
       });
       ctx.globalAlpha = 1;
       if (v.lens > 0 && z < 0.98) {
-        ctx.globalAlpha = v.lens * (1 - z); ctx.strokeStyle = "#f3c34f"; ctx.lineWidth = 1.4;
+        ctx.globalAlpha = v.lens * (1 - z); ctx.strokeStyle = "#ffce8d"; ctx.lineWidth = 1.4;
         ctx.beginPath(); ctx.arc(C[0], C[1], lerp(H.r0, H.Rc, z), 0, 6.2832); ctx.stroke(); ctx.globalAlpha = 1;
       }
       if (pz > 0) {
         var dimU = 1 - 0.78 * v.unit, f5 = v.five;
         var later = Math.max(v.ring, v.unit, v.five);
         if (v.b > 0 && later < 1) {   // the walk's links draw out, then stay faintly until the shortlist closes
-          ctx.strokeStyle = "#5ec8d6"; ctx.lineWidth = 0.7;
+          ctx.strokeStyle = "#8cdbdf"; ctx.lineWidth = 0.7;
           H.links.forEach(function (l, i) {
             var q = clamp(v.b * 1.6 - i / H.links.length * 0.6, 0, 1); if (q <= 0) return;
             ctx.globalAlpha = (0.2 + 0.4 * Math.sin(Math.PI * Math.min(1, v.b * 1.15))) * pz * (1 - later);
@@ -868,12 +868,12 @@
           var a = pz * (0.16 + 0.84 * on) * dimU * (1 - f5 * 0.85);
           if (a <= 0.01) return;
           // gold: what the first search lit; chalk: the neighbours the walk brought in (the split is not to scale)
-          ctx.globalAlpha = a; ctx.fillStyle = p.inner && on > 0 ? "#f3c34f" : "#ede7da";
+          ctx.globalAlpha = a; ctx.fillStyle = p.inner && on > 0 ? "#ffce8d" : "#f5effb";
           var sz = p.inner && on > 0 ? 2.6 : 2.2;
           ctx.fillRect(p.x - sz / 2, p.y - sz / 2, sz, sz);
         });
         if (v.ring > 0) {
-          ctx.globalAlpha = v.ring * 0.9; ctx.strokeStyle = "#f3c34f"; ctx.lineWidth = 1.3; ctx.setLineDash([3, 4]);
+          ctx.globalAlpha = v.ring * 0.9; ctx.strokeStyle = "#ffce8d"; ctx.lineWidth = 1.3; ctx.setLineDash([3, 4]);
           ctx.beginPath(); ctx.arc(C[0], C[1], H.Rc + 10, -Math.PI / 2, -Math.PI / 2 + 6.2832 * eio(v.ring)); ctx.stroke(); ctx.setLineDash([]);
         }
         if (f5 > 0) {
@@ -881,7 +881,7 @@
             var e = eio(clamp(f5 * 1.3 - i * 0.07, 0, 1)), x = lerp(q.p.x, q.x, e), y = lerp(q.p.y, q.y, e), r = lerp(1.2, 7, e);
             var g = ctx.createRadialGradient(x, y, 0, x, y, r * 3.2); g.addColorStop(0, "rgba(243,195,79,.55)"); g.addColorStop(1, "rgba(243,195,79,0)");
             ctx.globalAlpha = f5; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 3.2, 0, 6.2832); ctx.fill();
-            ctx.fillStyle = "#ede7da"; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+            ctx.fillStyle = "#f5effb"; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
           });
         }
         ctx.globalAlpha = 1;
@@ -892,13 +892,13 @@
           var cx = gx + (i % 10) * cell, cy = gy + Math.floor(i / 10) * cell, q = clamp(v.unit * 1.5 - i / 100 * 0.5, 0, 1);
           if (q <= 0) continue;
           ctx.globalAlpha = q;
-          if (i < rec) { ctx.fillStyle = "#f3c34f"; ctx.fillRect(cx + 2, cy + 2, cell - 4, cell - 4); }
-          else { ctx.strokeStyle = "#a6aec0"; ctx.lineWidth = 1.2; ctx.setLineDash([2, 2]); ctx.strokeRect(cx + 2.5, cy + 2.5, cell - 5, cell - 5); ctx.setLineDash([]); }
+          if (i < rec) { ctx.fillStyle = "#ffce8d"; ctx.fillRect(cx + 2, cy + 2, cell - 4, cell - 4); }
+          else { ctx.strokeStyle = "#bcb2ca"; ctx.lineWidth = 1.2; ctx.setLineDash([2, 2]); ctx.strokeRect(cx + 2.5, cy + 2.5, cell - 5, cell - 5); ctx.setLineDash([]); }
         }
         ctx.globalAlpha = 1;
       }
       if (H.hl && !H.from) {   // the mark under the pointer or the finger
-        ctx.globalAlpha = 1; ctx.strokeStyle = "#f3c34f"; ctx.lineWidth = 1.6;
+        ctx.globalAlpha = 1; ctx.strokeStyle = "#ffce8d"; ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.arc(H.hl.x, H.hl.y, H.hl.r, 0, 6.2832); ctx.stroke();
       }
       paintCounter();
