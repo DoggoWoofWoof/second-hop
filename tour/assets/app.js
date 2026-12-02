@@ -317,10 +317,10 @@
 
   // ---------- Chapter 1: follow the thread
   var FAM = ["S", "R", "N", "K"];
-  var FN = { S: "Hyperlinks", R: "Title rules", N: "Shared names", K: "Semantic links" };
-  var FSH = { S: "Hyperlinks", R: "Title rules", N: "Names", K: "Semantic" };
+  var FN = { S: "Hyperlinks", R: "Rule links", N: "Shared names", K: "Semantic links" };
+  var FSH = { S: "Hyperlinks", R: "Rule links", N: "Names", K: "Semantic" };
   var FTIP = { S: "The links the corpus comes with: hyperlinks between Wikipedia articles.",
-               R: "A title rule: a passage that names another passage’s title links to it, and pieces of one article link to each other.",
+               R: "A rule link: a passage that names another passage’s title links to it, and pieces of one article link to each other.",
                N: "Two passages that name the same person, place or thing, as an off-the-shelf tagger reads them.",
                K: "Each passage links to the three passages closest to it in meaning." };
   var DASH = { S: "", R: "7 5", N: "1.5 4.5", K: "9 4 2 4" };
@@ -1081,7 +1081,7 @@
     { n: "By meaning", d: "Its rank when every passage is compared with the question by meaning." },
     { n: "By words", d: "Its rank when passages are compared by the words they share with the question." },
     { n: "Meaning match", d: "How close it sits to the question in meaning, from 0 to 1." },
-    { n: "Links", d: "Its title rules, shared names and semantic links in the whole passage set." }
+    { n: "Links", d: "Its rule links, shared names and semantic links in the whole passage set." }
   ];
   function fpVals(n) {
     function rb(r) { return r ? clamp(1 - Math.log10(r) / 3, 0.04, 1) : 0.02; }
@@ -1337,11 +1337,11 @@
     var stage = $("stage"), stepsBox = $("steps");
     if (!stage || !S2) return;
     var dial = $("dial"), needle = $("needle"), trSw = $("trSw"), say = $("swSay"), barsBox = $("swBars"), chg = $("swChg"), note = $("swNote");
-    var RD = ["text", "rule", "hyper"], RDN = { text: "Text links", rule: "Title rules", hyper: "Hyperlinks" }, ANG = { text: -60, rule: 0, hyper: 60 };
+    var RD = ["text", "rule", "hyper"], RDN = { text: "Text links", rule: "Rule links", hyper: "Hyperlinks" }, ANG = { text: -60, rule: 0, hyper: 60 };
     var RDT = { text: "Shared names and semantic links: links any text has.",
-                rule: "Text links plus title rules: a passage that names another’s title links to it.",
+                rule: "Text links plus rule links: a passage that names another’s title links to it.",
                 hyper: "Text links plus the hyperlinks the corpus comes with." };
-    var TRT = { rule: "The rankers of chapter 3, trained reading title rules.",
+    var TRT = { rule: "The rankers of chapter 3, trained reading rule links.",
                 dag: "A second pair, trained reading hyperlinks: an MLP, and the same MLP with one propagation step." };
     var W = { ds: "2wiki", tr: "rule", rd: "rule", step: 0 };
     function hyp() { return W.ds !== "musique"; }
@@ -1350,7 +1350,7 @@
       return '<button type="button" class="has-tip" data-r="' + r + '" aria-pressed="false" aria-label="' + RDN[r] + '" aria-describedby="dt-' + r + '">' + RDN[r] +
              '<span class="tip" role="tooltip" id="dt-' + r + '"></span></button>';
     }).join("");
-    trSw.innerHTML = [["rule", "Title rules"], ["dag", "Hyperlinks ‡"]].map(function (p) {
+    trSw.innerHTML = [["rule", "Rule links"], ["dag", "Hyperlinks ‡"]].map(function (p) {
       return '<button type="button" class="has-tip" data-t="' + p[0] + '" aria-pressed="false" aria-label="' + p[1] + '" aria-describedby="tt-' + p[0] + '">' + p[1] +
              '<span class="tip" role="tooltip" id="tt-' + p[0] + '"></span></button>';
     }).join("");
@@ -1369,12 +1369,12 @@
     function texts() {
       var m = !hyp(), w = mqWide.matches;
       return [
-        "Both rankers were trained reading title rules. Each bar counts answer passages in the top five, out of 100.",
-        (w ? "Turn the dial to text links" : "Tap the text links row") + ": the title rules go, and only shared names and semantic links stay. Nothing is retrained.",
-        m ? "MuSiQue’s corpus has no hyperlinks, so here the dial stops at title rules. 2Wiki and HotpotQA have them."
-          : "Now hand them the corpus’s own hyperlinks in place of title rules, still without retraining.",
+        "Both rankers were trained reading rule links. Each bar counts answer passages in the top five, out of 100.",
+        (w ? "Turn the dial to text links" : "Tap the text links row") + ": the rule links go, and only shared names and semantic links stay. Nothing is retrained.",
+        m ? "MuSiQue’s corpus has no hyperlinks, so here the dial stops at rule links. 2Wiki and HotpotQA have them."
+          : "Now hand them the corpus’s own hyperlinks in place of rule links, still without retraining.",
         m ? "The ‡ pair, trained reading hyperlinks, exists only for 2Wiki and HotpotQA."
-          : "A second pair, marked ‡, was trained reading hyperlinks. Swap the other way: hand it title rules.",
+          : "A second pair, marked ‡, was trained reading hyperlinks. Swap the other way: hand it rule links.",
         w ? "Your turn: turn the dial, flip the switch, or tap a chart row."
           : "Your turn: tap a chart row, or flip the switch."
       ];
@@ -1589,9 +1589,9 @@
     if (!stage || !S2) return;
     var svg = $("lb"), chipsBox = $("lbChips"), call = $("lbCall"), tip = $("lbTip"), off = $("lbOff"), gapBox = $("lbGap"), plot = stage.querySelector(".plot");
     var BD = S2.board, KS = ["pub", "rule", "dag", "held"];
-    var CN = { pub: "Published", rule: "Title rules", dag: "Hyperlinks ‡", held: "Held out" };
+    var CN = { pub: "Published", rule: "Rule links", dag: "Hyperlinks ‡", held: "Held out" };
     var CT = { pub: "Published systems, each number from its own paper.",
-               rule: "Our two rankers, trained reading title rules.",
+               rule: "Our two rankers, trained reading rule links.",
                dag: "The ‡ pair, trained reading hyperlinks: an MLP, and the same MLP with one propagation step.",
                held: "Our rankers on a dataset left out of their training." };
     var Bd = { ds: "2wiki", on: { pub: true, rule: true, dag: false, held: false }, zoom: false, d: [0, 100], d0: [0, 100], d1: [0, 100], dp: 1,
@@ -1781,7 +1781,7 @@
       var o = w.o;
       return "<b>" + esc(w.name) + '</b><span class="hm">' + esc(o.v) + " · 95% interval " + esc(o.ci) + "</span>" +
              '<span class="hs">' + esc(capF(o.note)) + (o.sz ? "; seed 0: " + esc(o.sz) : "") + ". Reads " +
-             (o.grp === "dag" || o.dagger ? "hyperlinks" : "title rules") + "." + (o.grp === "held" ? " Trained without " + DSN[o.ds] + "." : "") + "</span>";
+             (o.grp === "dag" || o.dagger ? "hyperlinks" : "rule links") + "." + (o.grp === "held" ? " Trained without " + DSN[o.ds] + "." : "") + "</span>";
     }
     function placeTip(it) {
       var x = X(it.x), w = tip.offsetWidth, h = tip.offsetHeight;
@@ -1813,7 +1813,7 @@
       if (miss.length) parts.push("Not on this line: " + miss.map(function (r) { return esc(r.short) + " (" + (r.na[ds] === "n/c" ? "not comparable: a different passage set" : "not reported") + ")"; }).join("; ") + ".");
       off.innerHTML = parts.join(" ");
     }
-    function gapChart() {   // the neighbour-aware ranker minus the solo ranker, title rules, in training and held out
+    function gapChart() {   // the neighbour-aware ranker minus the solo ranker, rule links, in training and held out
       var g = BD.gap[Bd.ds], Wd = Math.max(240, gapBox.clientWidth || 300), rows = [["In training", g["in"]], ["Held out", g.held]], xs = [0];
       rows.forEach(function (r) { if (r[1]) xs.push(r[1].lo, r[1].hi); });
       var lo = Math.min(-0.5, Math.min.apply(null, xs) - 0.4), hi = Math.max.apply(null, xs) + 0.4, lab = mqWide.matches ? 96 : 80;

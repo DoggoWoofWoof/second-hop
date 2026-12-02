@@ -3,7 +3,7 @@
 
   const families = {
     S: { label: "Hyperlink", title: "Hyperlinks", color: "#8cdbdf", dash: [], length: 27 },
-    R: { label: "Title rule", title: "Title rules", color: "#ed9ebd", dash: [7, 4], length: 31 },
+    R: { label: "Rule link", title: "Rule links", color: "#ed9ebd", dash: [7, 4], length: 31 },
     N: { label: "Shared name", title: "Shared names", color: "#c5d990", dash: [2, 5], length: 37 },
     K: { label: "Semantic link", title: "Semantic links", color: "#bbabff", dash: [8, 3, 2, 3], length: 46 },
     T: { label: "Knowledge-base relation", title: "Movie relations", color: "#8cdbdf", dash: [], length: 27 },
@@ -48,7 +48,7 @@
     if (a.title === b.title) return "Both passages come from the same article.";
     if (matches(a.text, b.title).length) return "“" + b.title + "” appears in " + a.title + ".";
     if (matches(b.text, a.title).length) return "“" + a.title + "” appears in " + b.title + ".";
-    return "This recorded title rule matched normalized article titles.";
+    return "This recorded rule link matched normalized article titles.";
   }
 
   function highlights(text, phrases) {
