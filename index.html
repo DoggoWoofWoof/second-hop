@@ -22,13 +22,13 @@
   <script defer src="assets/pipeline-data.js"></script>
   <script defer src="assets/retrieval.js?v=4"></script>
   <script defer src="assets/vendor/d3.min.js"></script>
-  <script defer src="assets/links.js?v=8"></script>
+  <script defer src="assets/links.js?v=9"></script>
   <script defer src="assets/scene.js?v=7"></script>
   <script defer src="assets/simulation.js?v=2"></script>
-  <script defer src="assets/pipeline-ui.js?v=2"></script>
+  <script defer src="assets/pipeline-ui.js?v=3"></script>
   <script defer src="assets/experiments.js?v=4"></script>
   <script defer src="assets/trained-data.js?v=1"></script>
-  <script defer src="assets/trained-ui.js?v=1"></script>
+  <script defer src="assets/trained-ui.js?v=2"></script>
   <script defer src="assets/site-links.js?v=1"></script>
   <script defer src="assets/app.js?v=11"></script>
 </head>
@@ -209,7 +209,7 @@
               <p class="run-note" id="ppr-status"></p>
               <ol class="inspect-connections" id="ppr-top"></ol>
               <details class="run-details" id="ppr-details" open><summary id="ppr-probe-title">Mass at a passage</summary><div id="ppr-probe"></div></details>
-              <details class="run-details"><summary>Transition weights</summary><p>Hyperlink and rule link: 1 each. Shared names: sum of inverse document frequencies. Semantic: recorded cosine. A passage splits outgoing mass in proportion to these weights and keeps it if isolated.</p><a class="section-link" href="https://doi.org/10.1145/775152.775191" target="_blank" rel="noopener">Personalized PageRank reference ↗</a></details>
+              <details class="run-details"><summary>Transition weights</summary><p>Hyperlink and rule link: 1 each. Entity links: sum of inverse document frequencies. Neighbour links: recorded cosine. A passage splits outgoing mass in proportion to these weights and keeps it if isolated.</p><a class="section-link" href="https://doi.org/10.1145/775152.775191" target="_blank" rel="noopener">Personalized PageRank reference ↗</a></details>
             </section>
             <section class="inspector-panel run-section" id="pool" aria-labelledby="pool-title" hidden>
               <h2 id="pool-title">Build the shortlist</h2>
@@ -358,8 +358,8 @@
         <dl>
           <div><dt>Hyperlinks</dt><dd>Article links supplied by the benchmark corpus.</dd></div>
           <div><dt>Rule links</dt><dd>Passages that mention another passage’s title or come from the same article.</dd></div>
-          <div><dt>Shared names</dt><dd>Passages with a named entity in common.</dd></div>
-          <div><dt>Semantic</dt><dd>Links to the nearest passages by meaning.</dd></div>
+          <div><dt>Entity links</dt><dd>Passages with a named entity in common.</dd></div>
+          <div><dt>Neighbour links</dt><dd>Links each passage to its three nearest passages by embedding.</dd></div>
         </dl>
         <p>The passage text comes from the saved benchmark snapshots. <a href="assets/passages/sources.txt">Passage sources and credits</a>.</p>
       </details>

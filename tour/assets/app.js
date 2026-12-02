@@ -317,8 +317,8 @@
 
   // ---------- Chapter 1: follow the thread
   var FAM = ["S", "R", "N", "K"];
-  var FN = { S: "Hyperlinks", R: "Rule links", N: "Shared names", K: "Semantic links" };
-  var FSH = { S: "Hyperlinks", R: "Rule links", N: "Names", K: "Semantic" };
+  var FN = { S: "Hyperlinks", R: "Rule links", N: "Entity links", K: "Neighbour links" };
+  var FSH = { S: "Hyperlinks", R: "Rule links", N: "Entity", K: "Neighbour" };
   var FTIP = { S: "The links the corpus comes with: hyperlinks between Wikipedia articles.",
                R: "A rule link: a passage that names another passage’s title links to it, and pieces of one article link to each other.",
                N: "Two passages that name the same person, place or thing, as an off-the-shelf tagger reads them.",
@@ -1081,7 +1081,7 @@
     { n: "By meaning", d: "Its rank when every passage is compared with the question by meaning." },
     { n: "By words", d: "Its rank when passages are compared by the words they share with the question." },
     { n: "Meaning match", d: "How close it sits to the question in meaning, from 0 to 1." },
-    { n: "Links", d: "Its rule links, shared names and semantic links in the whole passage set." }
+    { n: "Links", d: "Its rule links, entity links and neighbour links in the whole passage set." }
   ];
   function fpVals(n) {
     function rb(r) { return r ? clamp(1 - Math.log10(r) / 3, 0.04, 1) : 0.02; }
@@ -1338,7 +1338,7 @@
     if (!stage || !S2) return;
     var dial = $("dial"), needle = $("needle"), trSw = $("trSw"), say = $("swSay"), barsBox = $("swBars"), chg = $("swChg"), note = $("swNote");
     var RD = ["text", "rule", "hyper"], RDN = { text: "Text links", rule: "Rule links", hyper: "Hyperlinks" }, ANG = { text: -60, rule: 0, hyper: 60 };
-    var RDT = { text: "Shared names and semantic links: links any text has.",
+    var RDT = { text: "Entity links and neighbour links: links any text has.",
                 rule: "Text links plus rule links: a passage that names another’s title links to it.",
                 hyper: "Text links plus the hyperlinks the corpus comes with." };
     var TRT = { rule: "The rankers of chapter 3, trained reading rule links.",
@@ -1370,7 +1370,7 @@
       var m = !hyp(), w = mqWide.matches;
       return [
         "Both rankers were trained reading rule links. Each bar counts answer passages in the top five, out of 100.",
-        (w ? "Turn the dial to text links" : "Tap the text links row") + ": the rule links go, and only shared names and semantic links stay. Nothing is retrained.",
+        (w ? "Turn the dial to text links" : "Tap the text links row") + ": the rule links go, and only entity links and neighbour links stay. Nothing is retrained.",
         m ? "MuSiQue’s corpus has no hyperlinks, so here the dial stops at rule links. 2Wiki and HotpotQA have them."
           : "Now hand them the corpus’s own hyperlinks in place of rule links, still without retraining.",
         m ? "The ‡ pair, trained reading hyperlinks, exists only for 2Wiki and HotpotQA."

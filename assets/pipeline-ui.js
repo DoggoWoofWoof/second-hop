@@ -21,7 +21,7 @@
     ["SEED", 3, "Projected cosine to the seed mean, the best seed and the best rank-one seed."],
     ["WALK", 16, "One- to three-step seed walks over structural links in each direction."],
     ["DISTS", 14, "Seed counts, mass, cosine and branching at exact distances."],
-    ["WALKF", 18, "Walk counts across link families, including name and semantic one-hop counts."],
+    ["WALKF", 18, "Walk counts across link families, including entity and neighbour one-hop counts."],
     ["KT", 8, "Six walk ranks, scaled by log rank, with two flags."],
     ["Next hop", 7, "Five anchor scores, their maximum and the number of anchors that reach this passage."],
   ];
@@ -437,8 +437,8 @@
               item.seeds + " seeds · fused sum " + decimal(item.seedScore) + " · mean/max cosine " +
               decimal(item.count ? item.totalCosine / item.count : NaN) + " / " + decimal(item.maxCosine)]),
             ["Structural walks (1 / 2 / 3)", row.structuralPaths.map(number).join(" / ")],
-            ["One-hop shared names", number(directSeeds.filter(arc => arc.parts.N).length)],
-            ["One-hop semantic links", number(directSeeds.filter(arc => arc.parts.K).length)],
+            ["One-hop entity links", number(directSeeds.filter(arc => arc.parts.N).length)],
+            ["One-hop neighbour links", number(directSeeds.filter(arc => arc.parts.K).length)],
           ])),
         ];
       } else if (category === "walks") {

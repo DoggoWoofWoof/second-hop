@@ -23,7 +23,7 @@
     SEED: ["Seed similarity", "Mean and maximum similarity to the seeds, including the highest-ranked anchors."],
     WALK: ["Structural walks", "Counts of paths from seeds, split by length and stored link direction."],
     DISTS: ["Seed reach", "Counts, mass and similarity of seeds at each distance, plus repeated neighbour averaging."],
-    WALKF: ["All-link walks", "Walk counts across structural, name and semantic links, with separate one-hop counts."],
+    WALKF: ["All-link walks", "Walk counts across structural, entity and neighbour links, with separate one-hop counts."],
     CHAIN: ["Relation chains", "For typed knowledge graphs, a learned correction uses sequences of relation types reached from the seeds."],
   };
   const score = (value, digits = 3) => Number.isFinite(value) ? value.toFixed(digits).replace(/^-0\.0+$/, "0." + "0".repeat(digits)) : "—";

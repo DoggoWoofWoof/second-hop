@@ -10,11 +10,11 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#100e19">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23100e19'/%3E%3Cpath d='M8 23Q15 8 24 9' stroke='%23ffce8d' fill='none' stroke-width='2'/%3E%3Ccircle cx='8' cy='23' r='3' fill='%23bbabff'/%3E%3Ccircle cx='24' cy='9' r='3' fill='%23ffce8d'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="assets/site.css?v=2">
+<link rel="stylesheet" href="assets/site.css?v=5">
 <link rel="stylesheet" href="assets/bridge.css">
 <script>document.documentElement.classList.add("js");</script>
 <script defer src="assets/data.js?v=3"></script>
-<script defer src="assets/app.js?v=3"></script>
+<script defer src="assets/app.js?v=4"></script>
 </head>
 <body data-page="about">
 <canvas class="bgsky" id="bgsky" aria-hidden="true"></canvas>
@@ -85,7 +85,7 @@
   <div class="prose">
     <section id="what" aria-labelledby="h-what">
       <h2 id="h-what">What this is</h2>
-      <p>Second Hop is a tour of one research project on multi-hop retrieval: finding every passage a question needs, when some of those passages share almost nothing with the question itself. The pipeline has four steps. A <b>first search</b> ranks every passage by meaning and by words, with off-the-shelf models that are never trained here, and blends the two rankings. <b>Links</b> between passages come from fixed rules, not from a large language model: shared names, semantic links in meaning, and the project&#8217;s own rule, which links a passage to every passage whose title it mentions (the rule reads no hyperlinks, but was tuned to rebuild them). A <b>shortlist</b> per question gathers the first search&#8217;s best and what walks along their links reach, with no learned weights. Then one of two small trained rankers picks a top five from the shortlist: the <b>solo ranker</b>, an MLP, scores each passage on its own, and the <b>neighbour-aware ranker</b>, a GNN, reads identical inputs but first passes messages along the links. The rankers are scored by <b>recall@5</b>: the share of a question&#8217;s answer passages in that top five, out of 100.</p>
+      <p>Second Hop is a tour of one research project on multi-hop retrieval: finding every passage a question needs, when some of those passages share almost nothing with the question itself. The pipeline has four steps. A <b>first search</b> ranks every passage by meaning and by words, with off-the-shelf models that are never trained here, and blends the two rankings. <b>Links</b> between passages come from fixed rules, not from a large language model: entity links, neighbour links, and the project&#8217;s own rule, which links a passage to every passage whose title it mentions (the rule reads no hyperlinks, but was tuned to rebuild them). A <b>shortlist</b> per question gathers the first search&#8217;s best and what walks along their links reach, with no learned weights. Then one of two small trained rankers picks a top five from the shortlist: the <b>solo ranker</b>, an MLP, scores each passage on its own, and the <b>neighbour-aware ranker</b>, a GNN, reads identical inputs but first passes messages along the links. The rankers are scored by <b>recall@5</b>: the share of a question&#8217;s answer passages in that top five, out of 100.</p>
       <p>The tour runs no model and computes nothing new. Every number comes from the project&#8217;s own records, and every example question, passage and link is stored, not generated. The controls only switch between recorded settings, and every higher, lower, level, above, below, slower or faster on the pages is read off a recorded 95% interval when the tour is built. The explorer, the other half of this site, is a hands-on workbench with its own saved runs; the numbers on this page belong to the tour.</p>
       <p class="path-alt"><a href="../index.html#pipeline" data-xcase>Open the explorer</a></p>
     </section>
@@ -126,10 +126,10 @@
         <dd>The links the corpus comes with: the article-to-article hyperlinks on 2Wiki and HotpotQA. MuSiQue&#8217;s corpus has none, so this switch is off there.</dd>
         <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-R"/></svg>Rule links <span class="term">R</span></dt>
         <dd>The project&#8217;s own rule: a passage that names another passage&#8217;s title links to it, and passages cut from the same article link to each other.</dd>
-        <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-N"/></svg>Shared names <span class="term">N</span></dt>
+        <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-N"/></svg>Entity links <span class="term">N</span></dt>
         <dd>Two passages that name the same person, place or thing, as an off-the-shelf tagger reads them.</dd>
-        <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-K"/></svg>Semantic links <span class="term">K</span></dt>
-        <dd>Each passage links to the three passages closest to it in meaning.</dd>
+        <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-K"/></svg>Neighbour links <span class="term">K</span></dt>
+        <dd>Each passage links to its three nearest neighbours by embedding: the passages closest to it in meaning.</dd>
       </dl>
       <p>Each kind has its own colour and its own line: solid, long dashes, dots, and dash-dot. The explorer draws them the same way and defines them on its <a href="../index.html#method" data-xcase>Methods</a> page.</p>
     </section>
@@ -138,7 +138,7 @@
       <h2 id="h-settings">Three link settings</h2>
       <p>A ranker reads one setting, both while it is trained and when it is scored. Chapter 4&#8217;s dial switches between them.</p>
       <ul>
-        <li><b>Text links:</b> shared names and semantic links, links that any collection of text has.</li>
+        <li><b>Text links:</b> entity links and neighbour links, links that any collection of text has.</li>
         <li><b>Rule links:</b> rule links on top of the text links. Both rankers are trained with this setting, and chapters 3, 5 and 6 use it unless a row says otherwise.</li>
         <li><b>Hyperlinks:</b> hyperlinks on top of the text links, the setting of the rows marked &#8225;. MuSiQue has no such setting.</li>
       </ul>
