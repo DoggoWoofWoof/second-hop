@@ -1040,11 +1040,44 @@
       renderProbe();
     }
 
+    // What the story reads: the run's own numbers, so a caption never states one the graph does not show.
+    function facts() {
+      if (!data) return null;
+      const top = ranked => goldCount(ranked.order.slice(0, 5));
+      const parts = [data.structural, "N", "K"];
+      return {
+        id: data.id, label: data.label, key: data.key, dataset: data.dataset, question: data.question, answers: data.answers,
+        entity: entity(), unit: unit(), structural: data.structural,
+        corpus: data.corpus.nodes.length, pool: data.pool.length, seeds: data.seeds.length, golds: data.gold.size,
+        goldsInPool: data.pool.filter(id => data.gold.has(id)).length,
+        top5: { first: top(data.ranks.rrf), mlp: top(data.ranks.mlp), gnn: top(data.ranks.gnn) },
+        hops: data.construction.setting.hops,
+        families: [...data.familyTypes],
+        ladders: Object.fromEntries([["first", "rrf"], ["mlp", "mlp"], ["gnn", "gnn"]].map(([key, name]) =>
+          [key, data.ranks[name].order.slice(0, 5).map(i => ({ id: data.pool[i], title: label(data.pool[i]), gold: data.gold.has(data.pool[i]) }))])),
+        gold: [...data.gold].map(id => {
+          const node = data.byId.get(id);
+          const via = data.expansion[id];
+          return {
+            id, title: label(id), inPool: Boolean(node), seed: data.seedIds.has(id), dense: node?.dense || 0,
+            mlp: node ? data.ranks.mlp.positions[node.row] : 0, gnn: node ? data.ranks.gnn.positions[node.row] : 0,
+            via: via ? { from: via[0], fromTitle: label(via[0]), kind: parts[via[1]], hop: via[2] } : null,
+          };
+        }),
+        seedList: data.seeds.map(id => ({ id, title: label(id) })),
+      };
+    }
+
     by("trained-back").addEventListener("click", () => go(stage - 1));
     next.addEventListener("click", () => go(stage === 4 ? 0 : stage + 1));
     for (const button of tabs) button.addEventListener("click", () => go(Number(button.dataset.trainedStep)));
     return { open, close, go, select, pickEdge, currentStage: () => stage,
-      togglePool: () => go(stage ? 0 : 1), clear: () => { edgePick = termPick = null; if (data) draw(); } };
+      togglePool: () => go(stage ? 0 : 1), clear: () => { edgePick = termPick = null; if (data) draw(); },
+      facts, play: () => { if (data && stage === 3) playMessages(); },
+      lens: key => { if (data && (key === "mlp" || key === "gnn")) { modelLens = key; if (stage >= 2) draw(); } },
+      linkTypes: () => (lensLinks ? new Set(lensLinks) : new Set()),
+      setLinks: keys => { if (!data) return; lensLinks = new Set(keys); scene.setLinkTypes(lensLinks); for (const control of document.querySelectorAll("#graph-families [data-family]"))
+        control.setAttribute("aria-pressed", String(lensLinks.has(control.dataset.family))); draw(); } };
   }
 
   window.SECOND_HOP_TRAINED_UI = create;

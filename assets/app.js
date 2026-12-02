@@ -27,7 +27,7 @@
   const texts = new Map();
   const exclusions = new Map();
   const params = new URLSearchParams(location.search);
-  const initial = examples.find(example => example.id === params.get("case")) ?? examples[0];
+  const initial = examples.find(example => example.id === (params.get("case") ?? params.get("q"))) ?? examples[0];
   const enabled = new Set(params.has("links") && /^[SRNK]*$/.test(params.get("links")) ? params.get("links") : explorerFamilies);
   if (params.has("skip")) {
     const ids = params.get("skip").split(",").filter(id => /^\d+$/.test(id)).map(Number);
@@ -46,10 +46,11 @@
   let mode = "trained";
   let trainedIndex;
   let trainedCase;
+  const picked = () => document.dispatchEvent(new CustomEvent("secondhop:pick"));
   const archiveRequested = location.hash.slice(1);
   const scene = window.SECOND_HOP_SCENE(byId("pipeline-canvas"), {
-    node: id => { if (mode === "trained") trainedUI.select(id); else if (!runUI.probeFromGraph(id)) inspectNode(id); },
-    edge: (edge, type) => { if (mode === "trained") trainedUI.pickEdge(edge, type); else inspectEdge(edge, type); },
+    node: id => { picked(); if (mode === "trained") trainedUI.select(id); else if (!runUI.probeFromGraph(id)) inspectNode(id); },
+    edge: (edge, type) => { picked(); if (mode === "trained") trainedUI.pickEdge(edge, type); else inspectEdge(edge, type); },
     clear: () => {
       if (mode === "trained") { trainedUI.clear(); return; }
       if (panel !== "inspect" || !selection) return;
@@ -690,10 +691,12 @@
   archiveButtons.forEach(control => control.addEventListener("click", () => openArchive(control.dataset.archiveTarget)));
   byId("research-close").addEventListener("click", () => research.close());
   window.addEventListener("hashchange", openHash);
+  window.SECOND_HOP_STAGE = { scene, trainedUI, mode: () => mode, openCase: id => (mode === "trained" ? openTrained(id) : switchMode("trained", id)),
+    trained: () => trainedCase, switchMode, pause: value => { paused = value; syncPause(); } };
   syncPause();
   const initialStep = ["run-corpus", "run-pool", "run-inputs", "run-models", "run-ranking"].indexOf(archiveRequested);
   const startMode = steps.includes(archiveRequested) ? "walk" : ["links", "shortlist"].includes(archiveRequested) ? "explore" : "trained";
-  switchMode(startMode, params.get("case") ?? (startMode === "trained" ? undefined : initial.id),
+  switchMode(startMode, params.get("case") ?? params.get("q") ?? (startMode === "trained" ? "blood-street" : initial.id),
     startMode === "walk" ? archiveRequested : Math.max(initialStep, 0), false).then(() => {
     if (archivePanes.some(pane => pane.id === archiveRequested)) openArchive(archiveRequested);
   });

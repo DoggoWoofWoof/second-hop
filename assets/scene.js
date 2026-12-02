@@ -124,7 +124,7 @@
     function fit(animated = true) {
       if (!width || !height || !nodes.length) return;
       if (sky) {
-        aim({ x: 0, y: 0, scale: Math.min(width / 1180, height / 815) }, animated);
+        aim({ x: 0, y: 0, scale: Math.min((width - insets.left - insets.right) / 1180, (height - insets.top - insets.bottom) / 815) }, animated);
         hasFit = true;
         return;
       }
@@ -135,7 +135,7 @@
         top = Math.min(top, node.y);
         bottom = Math.max(bottom, node.y);
       }
-      const scale = clamp(Math.min((width - 72) / Math.max(45, right - left), (height - 119) / Math.max(45, bottom - top)), .23, 4.2);
+      const scale = clamp(Math.min((width - insets.left - insets.right - 72) / Math.max(45, right - left), (height - insets.top - insets.bottom - 119) / Math.max(45, bottom - top)), .23, 4.2);
       aim({ x: (left + right) / 2, y: (top + bottom) / 2, scale }, animated);
       hasFit = true;
     }
@@ -254,8 +254,16 @@
       return Boolean(layout.get(id)?.pinned);
     }
 
+    const insets = { left: 0, right: 0, top: 0, bottom: 0 };
+    function cx() { return width * .5 + (insets.left - insets.right) / 2; }
+    function cy() { return height * .53 + (insets.top - insets.bottom) / 2; }
+    function setInsets(next) {
+      for (const key of Object.keys(insets)) insets[key] = Math.max(0, Number(next?.[key]) || 0);
+      schedule();
+    }
+
     function projection(node) {
-      return { x: width * .5 + (node.x - camera.x) * camera.scale, y: height * .53 + (node.y - camera.y) * camera.scale };
+      return { x: cx() + (node.x - camera.x) * camera.scale, y: cy() + (node.y - camera.y) * camera.scale };
     }
 
     function draw(now) {
@@ -392,8 +400,8 @@
         const p = projection(node);
         const fade = node.exit ? clamp(1 - (now - node.exit) / 820, 0, 1) : clamp((now - node.enter) / 520, .07, 1);
         if (node.exit) {
-          p.x += (p.x - width * .5) * (1 - fade) * .12;
-          p.y += (p.y - height * .53) * (1 - fade) * .12;
+          p.x += (p.x - cx()) * (1 - fade) * .12;
+          p.y += (p.y - cy()) * (1 - fade) * .12;
         }
         if (p.x < -12 || p.x > width + 12 || p.y < -12 || p.y > height + 12) continue;
         const current = selected?.id === node.id || signal?.focus === node.id || hover?.id === node.id || pointer?.node?.id === node.id;
@@ -478,8 +486,8 @@
         if (stroke.featured && distance < strongDistance) { strongDistance = distance; strong = stroke; }
       }
       if (strong || edge) return strong ?? edge;
-      const dot = sky?.dots.find(camera.x + (p.x - width * .5) / camera.scale,
-        camera.y + (p.y - height * .53) / camera.scale, 4 / camera.scale);
+      const dot = sky?.dots.find(camera.x + (p.x - cx()) / camera.scale,
+        camera.y + (p.y - cy()) / camera.scale, 4 / camera.scale);
       return dot && { id: dot.id, corpus: true };
     }
 
@@ -488,9 +496,9 @@
       return { x: event.clientX - r.left, y: event.clientY - r.top };
     }
 
-    function setZoom(factor, point = { x: width * .5, y: height * .53 }) {
+    function setZoom(factor, point = { x: cx(), y: cy() }) {
       const next = clamp(camera.scale * factor, .19, 6);
-      const dx = point.x - width * .5, dy = point.y - height * .53;
+      const dx = point.x - cx(), dy = point.y - cy();
       forceFit = false;
       aim({ x: camera.x + dx / camera.scale - dx / next, y: camera.y + dy / camera.scale - dy / next, scale: next }, false);
     }
@@ -527,8 +535,8 @@
       canvas.setAttribute("data-dragging", "");
       if (pointer.node) {
         const node = pointer.node;
-        node.x = node.fx = camera.x + (at.x - width * .5) / camera.scale;
-        node.y = node.fy = camera.y + (at.y - height * .53) / camera.scale;
+        node.x = node.fx = camera.x + (at.x - cx()) / camera.scale;
+        node.y = node.fy = camera.y + (at.y - cy()) / camera.scale;
         simulation.alpha(Math.max(.62, simulation.alpha()));
       } else {
         camera.x = pointer.camera.x - dx / camera.scale;
@@ -592,7 +600,7 @@
     document.fonts.ready.then(schedule);
 
     return {
-      show, setFocus, setSignal, setCorpus, setLinkTypes, locate, pin, isPinned, fit,
+      show, setFocus, setSignal, setCorpus, setLinkTypes, setInsets, locate, pin, isPinned, fit,
       pause: value => { paused = value; schedule(); },
     };
   }

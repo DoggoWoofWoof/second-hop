@@ -4,6 +4,11 @@
   "use strict";
   var doc = document, root = doc.documentElement, body = doc.body;
   var PAGE = body.getAttribute("data-page") || "home";
+  if (PAGE === "home") {   // the tour now starts on the landing of the one-page site; its question carries over
+    var carry = /[?&]q=([a-z0-9-]+)/.exec(location.search);
+    location.replace("../index.html" + (carry ? "?case=" + carry[1] : "") + "#start");
+    return;
+  }
   var D = window.PG_DATA || null;
   var NS = "http://www.w3.org/2000/svg";
   function $(id) { return doc.getElementById(id); }
