@@ -696,7 +696,7 @@
   syncPause();
   const initialStep = ["run-corpus", "run-pool", "run-inputs", "run-models", "run-ranking"].indexOf(archiveRequested);
   const startMode = steps.includes(archiveRequested) ? "walk" : ["links", "shortlist"].includes(archiveRequested) ? "explore" : "trained";
-  switchMode(startMode, params.get("case") ?? params.get("q") ?? (startMode === "trained" ? "blood-street" : initial.id),
+  switchMode(startMode, params.get("case") ?? params.get("q") ?? (startMode === "trained" ? "yglesias-cast" : initial.id),
     startMode === "walk" ? archiveRequested : Math.max(initialStep, 0), false).then(() => {
     if (archivePanes.some(pane => pane.id === archiveRequested)) openArchive(archiveRequested);
   });

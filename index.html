@@ -18,13 +18,13 @@
   <link rel="stylesheet" href="assets/pipeline.css?v=2">
   <link rel="stylesheet" href="assets/trained.css?v=1">
   <link rel="stylesheet" href="assets/door.css?v=2">
-  <link rel="stylesheet" href="assets/story.css?v=21">
+  <link rel="stylesheet" href="assets/story.css?v=24">
   <script defer src="assets/examples.js"></script>
   <script defer src="assets/pipeline-data.js"></script>
   <script defer src="assets/retrieval.js?v=4"></script>
   <script defer src="assets/vendor/d3.min.js"></script>
   <script defer src="assets/links.js?v=9"></script>
-  <script defer src="assets/scene.js?v=12"></script>
+  <script defer src="assets/scene.js?v=14"></script>
   <script defer src="assets/simulation.js?v=2"></script>
   <script defer src="assets/pipeline-ui.js?v=3"></script>
   <script defer src="assets/experiments.js?v=4"></script>
@@ -33,8 +33,8 @@
   <script defer src="assets/site-links.js?v=1"></script>
   <script defer src="assets/sky.js?v=1"></script>
   <script defer src="tour/assets/data.js?v=3"></script>
-  <script defer src="assets/app.js?v=12"></script>
-  <script defer src="assets/story.js?v=17"></script>
+  <script defer src="assets/app.js?v=13"></script>
+  <script defer src="assets/story.js?v=23"></script>
 </head>
 <body id="top">
   <canvas class="bgsky" id="bgsky" aria-hidden="true"></canvas>
@@ -118,6 +118,7 @@
             </dl>
             <div class="galaxy-empty" id="graph-empty" hidden>Choose a seed to build a shortlist.</div>
             <div class="scene-tools" role="group" aria-label="Graph controls">
+              <button type="button" class="tool-wide" id="graph-focus" aria-pressed="false" title="Hide the words and look at the graph">Hide text</button>
               <button type="button" class="tool-wide" id="drawer-toggle" aria-pressed="false" aria-controls="drawer">Details</button>
               <button type="button" class="tool-wide" id="graph-pause" aria-pressed="false">Pause</button>
               <button type="button" id="scene-pan" aria-pressed="false" title="Enable touch dragging">Drag</button>

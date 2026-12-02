@@ -180,20 +180,22 @@ html.in-stage .bgsky { opacity: .5; }
   left: clamp(18px, 3.2vw, 52px);
   bottom: clamp(16px, 4svh, 40px);
   display: grid;
-  gap: 16px;
-  width: min(540px, 44%);
+  gap: 8px;
+  width: min(520px, 42%);
   pointer-events: none;
+  transition: opacity .3s ease;
 }
-.stage-foot::before {
+.stage-foot::before {   /* a soft backing, so the words stay readable wherever the graph drifts under them */
   content: "";
   position: absolute;
-  inset: -90px -140px -70px -90px;
+  inset: -34px -52px -26px -40px;
   z-index: -1;
-  background: radial-gradient(ellipse 62% 62% at 28% 62%, #100e19f2 0, #100e19c4 46%, transparent 78%);
+  background: radial-gradient(ellipse 70% 70% at 40% 56%, #100e19f5 0, #100e19d6 58%, transparent 100%);
   pointer-events: none;
 }
 .stage-foot > * { pointer-events: auto; }
-.beat-card { display: grid; gap: 14px; margin: 0; }
+.beat-card { display: grid; gap: 8px; margin: 0; }
+.stage.is-grabbing .stage-foot { opacity: .1; }
 .beat-kicker { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 0; font: 600 .72rem/1.3 var(--mono); letter-spacing: .09em; text-transform: uppercase; }
 .beat-kicker #beat-n { color: var(--gold); }
 .beat-kicker #beat-name { color: var(--muted); }
@@ -202,18 +204,18 @@ html.in-stage .bgsky { opacity: .5; }
 .beat-pips i.on { background: var(--gold); width: 26px; }
 .beat-text {
   margin: 0;
-  min-height: 3.9em;
   color: #f1eaf8;
-  font: 540 clamp(1.08rem, 1.5vw, 1.46rem)/1.42 var(--heading);
-  letter-spacing: -.012em;
+  font: 540 clamp(.96rem, 1.14vw, 1.14rem)/1.42 var(--heading);
+  letter-spacing: -.01em;
   text-wrap: pretty;
   text-shadow: 0 2px 20px #100e19, 0 0 3px #100e19;
 }
 .beat-text b { color: #fff; font-weight: 750; }
 .beat-text b.gold { color: var(--gold); }
 .beat-text .kind { display: inline-block; padding: 0 .3em; border-radius: 5px; background: #ffffff14; font-weight: 700; }
-.beat-stat { margin: -4px 0 0; color: var(--gold); font: 700 clamp(2.2rem, 4.4vw, 4rem)/1 var(--heading); letter-spacing: -.05em; font-variant-numeric: tabular-nums; text-shadow: 0 2px 22px #100e19; }
-.beat-stat small { margin-left: 10px; color: var(--muted); font: 600 .72rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; text-shadow: none; }
+.beat-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.beat-stat { margin: 0; color: var(--gold); font: 700 clamp(1.6rem, 2.5vw, 2.2rem)/1 var(--heading); letter-spacing: -.045em; font-variant-numeric: tabular-nums; text-shadow: 0 2px 22px #100e19; }
+.beat-stat small { margin-left: 8px; color: var(--muted); font: 600 .64rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; text-shadow: none; }
 .beat-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .beat-step {
   min-width: 44px;
@@ -235,6 +237,20 @@ html.in-stage .bgsky { opacity: .5; }
 .beat-resume { min-height: 44px; padding: 6px 16px; border: 1px solid var(--gold); border-radius: 999px; color: var(--gold); text-decoration: none; }
 .beat-card.is-free :is(.beat-ctl, .beat-pips) { display: none; }
 .beat-card.is-free .beat-text { min-height: 0; }
+
+/* Focus: the words step aside (screen readers still get them), the graph keeps the window; the chapter name, steps and Next stay */
+.stage.is-focus :is(.beat-text, .beat-meta, .galaxy-families, .beat-open, .beat-link) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.stage.is-focus .stage-foot { width: auto; }
+.stage.is-focus .stage-foot::before { inset: -16px -24px -12px -24px; }
+.stage.is-focus .beat-chart { display: none; }
+.stage-body[data-view="chart"] #graph-focus { display: none; }
 
 /* the link key: the legend, and a switch for each kind */
 .stage .galaxy-families { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 0; }
@@ -542,6 +558,13 @@ p > .bc-play { display: inline-flex; align-items: center; margin-left: 4px; }
 .story-end-ctl { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
 
 /* ---------- smaller screens */
+@media (max-width: 999.98px) and (max-height: 760px) {
+  /* a short, narrow window: the headline gives the stars room, so the first look still shows the corpus */
+  .hero0 h1 { margin-top: 12px; font-size: clamp(2rem, 6.4vw, 3.1rem); }
+  .hero0-sub { margin-top: 12px; }
+  .hero0-ctl { margin-top: 16px; }
+  .hero0-field { min-height: 280px; margin-top: 6px; }
+}
 @media (max-width: 1179.98px) {
   .lab-intro { width: min(640px, calc(100% - 2 * var(--rail) - 40px)); }
   .stage-foot { width: min(500px, 50%); }
@@ -555,8 +578,10 @@ p > .bc-play { display: inline-flex; align-items: center; margin-left: 4px; }
   .story { --step-unit: 40svh; --base: 30svh; }
   .lab-intro { left: 10px; right: calc(var(--rail) + 4px); translate: none; width: auto; min-height: 44px; padding: 7px 14px; }
   .stage-foot { left: 12px; right: calc(var(--rail) + 4px); bottom: 12px; width: auto; gap: 10px; }
-  .stage-foot::before { inset: -70px -40px -30px -40px; background: linear-gradient(0deg, #100e19f5 0, #100e19d0 55%, transparent); }
-  .beat-text { min-height: 0; font-size: 1.02rem; }
+  .stage-foot::before { inset: -26px -40px -14px -40px; background: linear-gradient(0deg, #100e19f7 0, #100e19ee 72%, transparent); }
+  .beat-text { font-size: .95rem; }
+  .beat-meta { gap: 4px 12px; }
+  .beat-stat { font-size: 1.5rem; }
   .beat-step { min-height: 40px; }
   .stage .galaxy-families { gap: 0 16px; }
   .stage .scene-tools { right: auto; left: 12px; top: calc(var(--hdr) + 60px); bottom: auto; flex-direction: column; }
@@ -578,6 +603,21 @@ p > .bc-play { display: inline-flex; align-items: center; margin-left: 4px; }
   .stage:has(.stage-body.drawer-open) .lab-intro { visibility: hidden; }
   .stage:has(.beat-chart:not([hidden])) .scene-tools { display: none; }
   .stage .graph-open-passage { display: none; }
+}
+/* a window 700-999px wide still has room for the panel beside the graph: the graph keeps the left, the caption sits under it */
+@media (min-width: 700px) and (max-width: 999.98px) {
+  :root { --chart-w: min(390px, 44%); }
+  .stage-body:not([data-view="chart"]) .beat-chart {
+    top: calc(var(--hdr) + 64px);
+    left: auto;
+    right: var(--rail);
+    bottom: 84px;
+    width: var(--chart-w);
+    max-height: none;
+    padding: 18px 8px 18px 26px;
+    background: linear-gradient(90deg, #100e1900, #100e19e8 28px, #100e19f2);
+  }
+  .stage-body[data-view="side"] .stage-foot { right: calc(var(--rail) + var(--chart-w) + 14px); }
 }
 @media (max-width: 650px) {
   .stage .galaxy-families { display: none; }

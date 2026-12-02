@@ -13,6 +13,7 @@
   const by = id => document.getElementById(id);
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const wide = matchMedia("(min-width: 1000px)");
+  const roomy = matchMedia("(min-width: 700px)");   // room for a side panel beside the graph (the panel is a sheet above it below this)
   const num = new Intl.NumberFormat("en-US").format;
   const TOUR = new Set(["blood-street", "saw-thanda", "icc-knockout", "the-newcomers", "erik-hort", "southeast-library"]);
   const GOLD = "#ffce8d", VIOLET = "#bbabff", INK = "#100e19", TEXT = "#f5effb", MUTED = "#bcb2ca";
@@ -84,11 +85,23 @@
   }
 
   function tourSlug() { return facts && TOUR.has(facts.id) ? "?q=" + facts.id : ""; }
-  const place0 = entry => entry?.dense || Infinity;
-  function farthest(f) {   // the answer passage the search only reaches through a link: not a seed, and the lowest in the meaning search
+  const place0 = entry => entry?.dense || 1e9;
+  function farthest(f) {   // the answer passage the search only reaches through a link: not a seed, lowest in the meaning search; among equals, the one the GNN ranks best
     const via = f.gold.filter(g => g.via && !g.seed && g.inPool);
-    return via.sort((a, b) => place0(b) - place0(a))[0] ?? null;
+    return via.sort((a, b) => place0(b) - place0(a) || (a.gnn || 1e9) - (b.gnn || 1e9) || a.id - b.id)[0] ?? null;
   }
+  function chainOf(data, id) {   // the recorded way a passage joined the pool: [seed, hub, ..., passage], one link a hop
+    const out = [id];
+    let at = id;
+    for (let guard = 0; guard < 8; guard++) {
+      const via = data.expansion[at];
+      if (!via || data.seedIds.has(at)) break;
+      at = via[0];
+      out.unshift(at);
+    }
+    return out;
+  }
+  const kindAt = (data, to) => { const via = data.expansion[to]; return via ? kindsOf(data)[via[1]] : null; };   // the kind of link a passage joined through
   function lookup(f, id) { return f.gold.find(g => g.id === id) ?? f.seedList.find(s => s.id === id) ?? null; }
   function lookupNote(f, entry) {   // what the page may say about where one passage stood before any link was followed
     if (!entry) return "";
@@ -114,13 +127,17 @@
     void textBox.offsetWidth;
     textBox.classList.add("in");
   }
-  const statEl = h("p", "beat-stat");
+  const statEl = h("p", "beat-stat"), metaEl = h("div", "beat-meta");
   statEl.hidden = true;
-  textBox.after(statEl);
-  function stat(to, label, from) {   // a big number that counts, under the caption
+  metaEl.hidden = true;
+  metaEl.append(statEl);
+  textBox.after(metaEl);   // the number that counts and the evidence counter share one row under the caption
+  const syncMeta = () => { metaEl.hidden = statEl.hidden && foundEl.hidden; };
+  function stat(to, label, from) {   // a number that counts, beside the evidence counter
     cancelAnimationFrame(statRaf); statRaf = 0;
-    if (to == null) { statEl.hidden = true; return; }
+    if (to == null) { statEl.hidden = true; syncMeta(); return; }
     statEl.hidden = false;
+    syncMeta();
     const write = value => { statEl.textContent = num(Math.round(value)); const small = h("small", "", label); statEl.append(small); };
     if (from == null || motion.matches || from === to) { write(to); return; }
     const start = performance.now(), dur = 1500, mine = token;
@@ -140,7 +157,7 @@
   // annotations on the graph's canvas
   const UI = '600 12.5px Inter, system-ui, sans-serif';
   const MONO = '500 10.5px ui-monospace, Consolas, "Cascadia Mono", monospace';
-  const ann = { items: [], reserved: [], top: 70, right: 0 };
+  const ann = { items: [], reserved: [], top: 70, right: 0, cardRight: true, cardW: 270, cardLeft: 12, railX: 1e9 };
   const syncQuiet = () => scene.setQuiet(ann.items.filter(item => item.label && item.id).map(item => item.id));
   const put = item => { item.t = performance.now(); item.ph = Math.random(); ann.items.push(item); scene.setOverlay(paint); syncQuiet(); return item; };
   const annClear = () => { ann.items = []; syncQuiet(); };
@@ -152,8 +169,8 @@
     ctx.arcTo(x, y + hh, x, y, r); ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
   }
-  function clip(ctx, text, max) {
-    ctx.font = UI;
+  function clip(ctx, text, max, font = UI) {
+    ctx.font = font;
     if (ctx.measureText(text).width <= max) return text;
     while (text.length > 4 && ctx.measureText(text + "…").width > max) text = text.slice(0, -1);
     return text + "…";
@@ -174,6 +191,59 @@
     ctx.fillText(m.text, x + 11, y + (m.sub ? 17 : 18));
     if (m.sub) { ctx.fillStyle = MUTED; ctx.font = MONO; ctx.fillText(m.sub, x + 11, y + 31.5); }
     ctx.globalAlpha = 1;
+  }
+  // the recorded inputs of one passage: a header, then either a bar a row that grows from the middle (the average of the
+  // retrieved passages) or, for a block of many numbers, a strip of cells that sweeps across
+  const CARD_W = 270, STRIP_COLS = 32;
+  const cardH = item => 40 + (item.strip ? Math.ceil(item.strip.length / STRIP_COLS) * 12 + 16 : item.rows.length * 21);
+  function card_(ctx, x, y, m, item, alpha, age) {
+    rr(ctx, x, y, m.w, m.h, 10);
+    ctx.globalAlpha = alpha * .96; ctx.fillStyle = INK; ctx.fill();
+    ctx.globalAlpha = alpha * .85; ctx.strokeStyle = item.color; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.globalAlpha = alpha;
+    ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = item.color; ctx.font = MONO; ctx.fillText(item.title.toUpperCase(), x + 11, y + 17);
+    ctx.fillStyle = TEXT; ctx.font = UI; ctx.fillText(clip(ctx, item.sub ?? "for " + item.subject, m.w - 22), x + 11, y + 34);
+    if (item.strip) {
+      const cw = (m.w - 22) / STRIP_COLS, lines = Math.ceil(item.strip.length / STRIP_COLS);
+      item.strip.forEach((z, j) => {
+        const reveal = clamp((age * 1.5 - j / item.strip.length) / .12, 0, 1);
+        ctx.globalAlpha = alpha * reveal * (.2 + .8 * clamp(Math.abs(z) / 2.5, 0, 1));
+        ctx.fillStyle = z < 0 ? VIOLET : GOLD;
+        ctx.fillRect(x + 11 + (j % STRIP_COLS) * cw, y + 44 + Math.floor(j / STRIP_COLS) * 12, cw - 1.5, 9);
+      });
+      ctx.globalAlpha = alpha; ctx.fillStyle = MUTED; ctx.font = MONO; ctx.fillText(item.note ?? "", x + 11, y + 44 + lines * 12 + 7);
+      ctx.globalAlpha = 1;
+      return;
+    }
+    const NAME = '500 11px Inter, system-ui, sans-serif';
+    const nameW = Math.round(m.w * .46), tx = x + nameW + 18, tw = m.w - nameW - 18 - 50, mid = tx + tw / 2;
+    item.rows.forEach((row, i) => {
+      const yy = y + 44 + i * 21, dim = item.hl != null && item.hl !== i ? .38 : 1;
+      ctx.globalAlpha = alpha * dim;
+      ctx.font = NAME; ctx.fillStyle = item.hl === i ? TEXT : MUTED; ctx.fillText(clip(ctx, row.name, nameW + 2, NAME), x + 11, yy + 11);
+      ctx.fillStyle = "#ffffff1c"; ctx.fillRect(tx, yy + 4, tw + 6, 6);
+      const grow = easeOut(clamp((age - .15 - i * .1) / .55, 0, 1));
+      if (row.frac != null) {   // a size: grows from the left
+        ctx.fillStyle = row.neg ? VIOLET : GOLD; ctx.fillRect(tx, yy + 4, (tw + 6) * clamp(row.frac, 0, 1) * grow, 6);
+      } else {                  // a value against the average: grows from the middle
+        ctx.fillStyle = "#ffffff59"; ctx.fillRect(mid - .5, yy + 1, 1, 12);
+        const w = clamp(Math.abs(row.z) / 3, 0, 1) * (tw / 2) * grow;
+        ctx.fillStyle = row.z < 0 ? VIOLET : GOLD; ctx.fillRect(row.z < 0 ? mid - w : mid, yy + 4, w, 6);
+      }
+      ctx.fillStyle = TEXT; ctx.font = MONO; ctx.textAlign = "right"; ctx.fillText(row.text ?? sgn(row.z, 1), x + m.w - 10, yy + 11); ctx.textAlign = "left";
+    });
+    ctx.globalAlpha = 1;
+  }
+  // a card never sits on the graph: it takes the column the camera left free (right of the group, or above it on a narrow field)
+  function cardSpot(p, m, taken, bounds) {
+    if (!ann.cardRight) return { x: Math.min(ann.cardLeft, bounds.x + bounds.w - m.w), y: bounds.y + 4, w: m.w, h: m.h };
+    const x = Math.min(bounds.x + bounds.w, ann.railX - 6) - m.w;
+    for (const dy of [0, 30, -30, 60, -60, 90, -90, 130, -130, 180, -180]) {
+      const r = { x, y: clamp(p.y - m.h / 2 + dy, bounds.y, bounds.y + bounds.h - m.h), w: m.w, h: m.h };
+      if (!taken.some(t => hits(r, t))) return r;
+    }
+    return { x, y: clamp(p.y - m.h / 2, bounds.y, bounds.y + bounds.h - m.h), w: m.w, h: m.h };
   }
   const hits = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
   function slot(item, p, m, taken, bounds) {   // the first spot beside a node where its label overlaps nothing
@@ -208,7 +278,8 @@
       const age = still ? 1 : clamp((now - item.t - (item.delay || 0)) / (item.dur || 420), 0, 1);
       if (age < 1) busy = true;
       if (item.type === "thread") {
-        const a = api.project(item.from), b = api.project(item.to);
+        const a = typeof item.from === "function" ? item.from() : api.project(item.from);   // an end may be a point on the page (the question), not a passage
+        const b = typeof item.to === "function" ? item.to() : api.project(item.to);
         if (!a || !b) continue;
         const mid = api.curve(a, b, 0, 1);
         const grow = ease(age);
@@ -241,6 +312,11 @@
       }
       const p = api.project(item.id);
       if (!p) continue;
+      if (item.type === "card") {   // the recorded inputs of one passage, as bars that grow beside it
+        labels.push({ item, p, m: { w: ann.cardW, h: cardH(item) }, color: item.color, alpha: clamp(age * 3, 0, 1), card: true, age });
+        if (age < 1) busy = true;
+        continue;
+      }
       if (item.type === "ring") {
         const e = ease(age), r = (item.r || 11) * (1.7 - .7 * e);
         ctx.strokeStyle = item.color; ctx.lineWidth = 2; ctx.globalAlpha = e * (item.faint ? .7 : 1); ctx.setLineDash(item.dashed ? [4, 4] : []);
@@ -266,12 +342,15 @@
     }
     for (const entry of labels) {   // the label pills, last, on top
       if (entry.first) { pill(ctx, entry.r.x, entry.r.y, entry.m, entry.color, entry.alpha); continue; }
-      const r = slot(entry.item, entry.p, entry.m, taken, bounds);
+      const r = entry.card ? cardSpot(entry.p, entry.m, taken, bounds) : slot(entry.item, entry.p, entry.m, taken, bounds);
       taken.push(r);
-      const edge = nearest(r, entry.p);
-      ctx.strokeStyle = entry.color; ctx.globalAlpha = .65 * entry.alpha; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.moveTo(entry.p.x, entry.p.y); ctx.lineTo(edge.x, edge.y); ctx.stroke(); ctx.globalAlpha = 1;
-      pill(ctx, r.x, r.y, entry.m, entry.color, entry.alpha);
+      if (!entry.item.noLeader) {
+        const edge = nearest(r, entry.p);
+        ctx.strokeStyle = entry.color; ctx.globalAlpha = .65 * entry.alpha; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(entry.p.x, entry.p.y); ctx.lineTo(edge.x, edge.y); ctx.stroke(); ctx.globalAlpha = 1;
+      }
+      if (entry.card) card_(ctx, r.x, r.y, entry.m, entry.item, entry.alpha, entry.age);
+      else pill(ctx, r.x, r.y, entry.m, entry.color, entry.alpha);
     }
     return busy;
   }
@@ -284,29 +363,53 @@
     if (!r.width || !r.height) return null;
     return { x: r.left - field.left - pad, y: r.top - field.top - pad, w: r.width + 2 * pad, h: r.height + 2 * pad };
   }
-  function setInsets() {
+  // The camera frames the graph in the free part of the window. The page is laid out as rectangles (the question pill, the
+  // caption card, the link key, the side panel, the controls), and the graph is given whichever free region of the window
+  // holds the group being shown biggest: beside the card, above it, or the whole window with the card hidden. Nothing of
+  // the group is ever framed under a rectangle, and annotation labels are kept off them too.
+  const footEl = document.querySelector(".stage-foot");
+  let userCam = false;   // the visitor dragged or zoomed: the camera is theirs until the next step
+  function setInsets(ids) {
     const fieldEl = by("scene-field");
     if (!fieldEl || !fieldEl.offsetWidth) return;
     const field = fieldEl.getBoundingClientRect();
     const view = stageBody.dataset.view;
     const drawerOn = stageBody.classList.contains("drawer-open");
-    const next = { left: 0, right: 0, top: 0, bottom: 0 };
     const pill = pillEl.getBoundingClientRect();
-    const foot = card.hidden ? by("graph-families").getBoundingClientRect() : card.getBoundingClientRect();
-    next.top = Math.max(0, pill.bottom - field.top - 30);
-    const rail = 40;
-    if (wide.matches) {
-      next.bottom = Math.max(0, (field.bottom - foot.top) * (!drawerOn && T.currentStage() === 0 ? .4 : .95));
-      next.right = drawerOn ? drawer.offsetWidth + 28 : !chart.hidden && view === "side" ? chart.offsetWidth + rail : rail;
-    } else if (!drawerOn) {
-      next.bottom = Math.min(field.bottom - foot.top, field.height * .46);
-      next.top += !chart.hidden && view === "side" ? Math.min(chart.offsetHeight, field.height * .46) : 0;
-      next.right = 20;
+    const foot = footEl.getBoundingClientRect();
+    const footShown = foot.width > 0 && foot.height > 0;
+    let top = Math.max(0, pill.bottom - field.top + 6);
+    const rail = 40, tools = 56;
+    let right = rail;
+    if (drawerOn && wide.matches) right = drawer.offsetWidth + 28;
+    else if (!chart.hidden && view === "side" && roomy.matches) right = chart.offsetWidth + rail;
+    else if (!roomy.matches) right = 20;
+    const tr = document.querySelector(".scene-tools")?.getBoundingClientRect();
+    const toolsLeft = tr && tr.width && tr.height > tr.width * 1.5 && tr.left - field.left < field.width * .25 ? Math.max(0, tr.right - field.left + 8) : 0;
+    const card = viewSpec?.card, cardRight = Boolean(card) && fieldEl.offsetWidth >= 640;   // an input card takes a free column, or the top of a narrow field
+    const cardW = cardRight ? CARD_W : Math.min(CARD_W, Math.max(200, fieldEl.offsetWidth - toolsLeft - 60));
+    if (card) { if (cardRight) right += cardW + 16; else top += card.h + 10; }
+    const base = { left: toolsLeft, right, top, bottom: 0 };
+    let next = base;
+    if (!drawerOn || wide.matches) {
+      const below = footShown ? Math.max(0, field.bottom - foot.top + 10) : 0;
+      if (roomy.matches) {
+        const beside = Math.max(toolsLeft, footShown ? Math.max(0, foot.right - field.left + 18) : 0);
+        const candidates = [{ ...base, bottom: Math.max(below, tools) }, { ...base, left: beside, bottom: tools }];
+        next = scene.choose(viewSpec ? viewSpec.ids : null, candidates, viewSpec ? viewSpec.fraction : 1, viewSpec ? viewSpec.pad : undefined);
+      } else {
+        const sheet = !chart.hidden && view === "side" ? chart.getBoundingClientRect().bottom - field.top + 6 : 0;
+        next = { ...base, top: Math.max(top, sheet), bottom: below };
+      }
     }
     scene.setInsets(next);
     ann.top = Math.max(0, pill.bottom - field.top + 8);
     ann.right = 0;
-    ann.reserved = [rectIn(card, field), rectIn(by("graph-families"), field, 4), rectIn(pillEl, field), rectIn(chart, field, 0), drawerOn ? rectIn(drawer, field, 0) : null,
+    ann.cardRight = cardRight;
+    ann.cardW = cardW;
+    ann.cardLeft = Math.max(12, toolsLeft + 4);
+    ann.railX = rectIn(by("rail"), field)?.x ?? field.width;
+    ann.reserved = [rectIn(footEl, field, 2), rectIn(pillEl, field), rectIn(chart, field, 0), drawerOn ? rectIn(drawer, field, 0) : null,
       rectIn(document.querySelector(".scene-tools"), field), rectIn(by("rail"), field)].filter(Boolean);
   }
   // The graph's layout keeps relaxing for a couple of seconds after a view changes, so the frame is refitted in stages;
@@ -315,15 +418,37 @@
   function stopFits() { for (const id of fitTimers) clearTimeout(id); fitTimers = []; }
   function applyView(animated) {
     setInsets();
-    if (viewSpec) scene.closeup(viewSpec.ids, viewSpec.fraction, animated); else scene.fit(animated);
+    if (viewSpec) scene.closeup(viewSpec.ids, viewSpec.fraction, animated, viewSpec.pad);
+    else scene.fit(animated);
   }
   function refit(animated = true) {
     stopFits();
+    userCam = false;
     const stages = motion.matches || !animated ? [40, 900] : [40, 1000, 2400, 4200];
     stages.forEach(ms => fitTimers.push(setTimeout(() => applyView(animated && !motion.matches), ms)));
   }
-  function closeUp(ids, fraction = .5) { viewSpec = { ids, fraction }; refit(true); }   // zoom to a few passages; the staged refits keep them framed as the layout settles
-  for (const type of ["pointerdown", "wheel", "touchstart"]) by("scene-field").addEventListener(type, stopFits, { passive: true });
+  // zoom to a group of passages with room for their labels; the staged refits keep them framed as the layout settles
+  function closeUp(ids, fraction = .9, pad = { x: 84, y: 60 }, card = null) { viewSpec = { ids, fraction, pad, card }; refit(true); }
+  const takeCamera = () => { userCam = true; stopFits(); };
+  for (const type of ["pointerdown", "wheel", "touchstart"]) by("scene-field").addEventListener(type, takeCamera, { passive: true });
+  // dragging the graph fades the caption away so the whole picture can be looked at; it returns when the pointer lifts
+  by("scene-field").addEventListener("pointerdown", () => { stageEl.classList.add("is-grabbing"); });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) addEventListener(type, () => stageEl.classList.remove("is-grabbing"), { passive: true });
+  // the caption's height changes with the words and the focus switch: keep the frame in step, unless the camera is the visitor's
+  let footTick = 0;
+  if ("ResizeObserver" in window) new ResizeObserver(() => {
+    cancelAnimationFrame(footTick);
+    footTick = requestAnimationFrame(() => { if (!userCam && curC >= 0) applyView(true); else setInsets(); });
+  }).observe(footEl);
+  // Focus: hide the words and keep the graph. The chapter name, steps and Next stay.
+  const focusBtn = by("graph-focus");
+  function setFocus(on) {
+    stageEl.classList.toggle("is-focus", on);
+    focusBtn.setAttribute("aria-pressed", String(on));
+    focusBtn.textContent = on ? "Show text" : "Hide text";
+    refit(true);
+  }
+  focusBtn.addEventListener("click", () => setFocus(!stageEl.classList.contains("is-focus")));
   function openDrawer(open, quiet = false) {
     const was = stageBody.classList.contains("drawer-open");
     stageBody.classList.toggle("drawer-open", open);
@@ -387,13 +512,14 @@
   const foundEl = h("p", "found"), foundLab = h("span", "found-lab"), foundPips = h("span", "found-pips"), foundNum = h("b", "found-n"), foundSub = h("small", "found-sub");
   foundEl.hidden = true;
   foundEl.append(foundLab, foundPips, foundNum, foundSub);
-  statEl.after(foundEl);
+  metaEl.append(foundEl);
   const foundState = { shown: 0, touched: false, sub: "" };
   function foundShow(n, sub) {
     const g = facts?.golds ?? 0;
     foundState.touched = true;
     if (!foundEl.hidden && foundState.shown === n && (sub == null || sub === foundState.sub)) return;
     foundEl.hidden = false;
+    syncMeta();
     foundState.shown = n;
     foundLab.textContent = facts?.entity ? "Answers found" : "Evidence found";
     foundNum.textContent = n + " / " + g;
@@ -411,7 +537,7 @@
     foundShow(from, sub);
     for (let k = from + 1; k <= n; k++) later((k - from) * 320, () => foundShow(k));
   }
-  function foundHide() { foundEl.hidden = true; foundState.shown = 0; foundState.touched = false; }
+  function foundHide() { foundEl.hidden = true; foundState.shown = 0; foundState.touched = false; syncMeta(); }
 
   // why a link is there: the rule that fired, in the sentence the explorer's own inspector uses
   function why(edge, type) {
@@ -484,7 +610,8 @@
       scene.setSignal({ values: new Map(values), paths, focus: null });
       stat(pool, f.unit + " in the pool", before);
       found(got, "in the pool so far");
-      fresh.slice(0, 4).forEach((item, k) => put({ type: "ring", id: item.id, color: GOLD, r: 13, label: data.titles.get(item.id), sub: "answer · " + kindName(item.kind) + ", hop " + (i + 1), delay: 500 + k * 220 }));
+      fresh.slice(0, 3).forEach((item, k) => put({ type: "ring", id: item.id, color: GOLD, r: 13, label: data.titles.get(item.id), sub: "answer · hop " + (i + 1), delay: 500 + k * 220 }));
+      fresh.slice(3).forEach((item, k) => put({ type: "ring", id: item.id, color: GOLD, r: 11, pulse: false, delay: 900 + k * 120 }));
       const byKind = {};
       for (const item of wave) byKind[item.kind] = (byKind[item.kind] ?? 0) + 1;
       lit(Object.keys(byKind));
@@ -500,6 +627,115 @@
       say("**" + num(f.corpus) + " → " + num(f.pool) + ".** " + base + " search hits plus " + num(f.pool - base) + " linked in; **" + f.goldsInPool + " of the " + f.golds + "** " + noun(f) +
         (f.goldsInPool === 1 ? " is" : " are") + " inside, against " + baseGolds(data) + " in the hits alone.");
     });
+  }
+
+  // ---------- the thread: the answers the seeds never hold, and the chains of links that reach them. Every chain is the
+  // recorded way the passage joined the pool (data.expansion), seed -> hub -> answer, one link a hop.
+  const mark = (data, id) => data.titles.get(id) ?? "Passage " + id;
+  const hopOf = (data, id) => data.expansion[id]?.[2] ?? 0;
+  const aChip = kind => (/^[aeiou]/i.test(kindName(kind)) ? "an " : "a ") + chip(kind);
+  const ranked = f => f.gold.filter(g => g.inPool).sort((a, b) => (a.gnn || 1e9) - (b.gnn || 1e9));
+  function threadReach(f) {   // what the search leaves out: every answer outside the seeds, ringed in the whole pool
+    view("graph"); T.go(1, false);
+    const seedHolds = f.gold.filter(g => g.seed).length;
+    const others = f.gold.filter(g => g.inPool && !g.seed);
+    found(seedHolds, "in the " + f.seeds + " search seeds");
+    if (!others.length) {
+      const all = f.gold.filter(g => g.inPool);
+      all.forEach((g, i) => put({ type: "ring", id: g.id, color: GOLD, r: 13, label: g.title, sub: "answer · " + lookupNote(f, g), delay: i * 140 }));
+      closeUp(all.map(g => g.id), .86, { x: 120, y: 66 });
+      say("The search seeds already hold **" + seedHolds + " of the " + f.golds + "** " + noun(f) + ". Here the links add little.");
+      return;
+    }
+    const far = farthest(f) ?? others[0];
+    const listed = others.filter(g => g.dense).sort((a, b) => a.dense - b.dense);
+    closeUp([...f.seedList.map(s => s.id), ...others.map(g => g.id)], .92, { x: 130, y: 66 });
+    f.seedList.forEach((s, i) => put({ type: "ring", id: s.id, color: VIOLET, r: 9, pulse: false, faint: true, delay: i * 50 }));
+    const named = new Set([far.id, ...listed.slice(0, 2).map(g => g.id)]);
+    others.forEach((g, i) => put({
+      type: "ring", id: g.id, color: GOLD, r: 12, dashed: true, delay: 500 + i * 130,
+      label: named.has(g.id) ? g.title : undefined,
+      sub: named.has(g.id) ? (g.dense ? "meaning search " + rankText(g.dense) : "in neither search list") : undefined,
+    }));
+    if (others.length === 1) {
+      say("The seeds hold **" + seedHolds + " of the " + f.golds + "** " + noun(f) + ". **" + esc(far.title) + "** is not one" +
+        (far.dense ? ": the meaning search ranks it " + rankText(far.dense) + "." : ": neither search lists it."));
+    } else {
+      say("The seeds hold **" + seedHolds + " of the " + f.golds + "** " + noun(f) + ". The other **" + others.length + "** (dashed) are out of reach: " +
+        (listed.length ? "the meaning search puts " + (listed.length === 1 ? "one of them" : listed.length + " of them") + " no higher than " + rankText(listed[0].dense) + " and never lists the rest." : "neither search lists any of them."));
+    }
+  }
+  function threadLink(f) {   // one answer, followed back to a seed: every hop of its chain drawn in turn
+    view("graph"); T.go(1, false);
+    const { data } = R();
+    const far = farthest(f);
+    if (!far) { found(f.goldsInPool, "in the pool"); say("Links are how a second hop happens: a passage the question never matches, reached from one it does."); return; }
+    const chain = chainOf(data, far.id), kinds = [];
+    T.select(far.id, { seed: false });
+    closeUp(chain, .9, { x: 140, y: 80 });
+    chain.forEach((id, i) => {
+      const last = i === chain.length - 1;
+      let kind = null;
+      if (i) {
+        kind = kindAt(data, id);
+        kinds.push(kind);
+        put({ type: "thread", from: chain[i - 1], to: id, color: families[kind]?.color ?? GOLD, label: families[kind]?.label ?? "link", sub: "hop " + i, dur: 1000, delay: 200 + (i - 1) * 1300 });
+      }
+      put({ type: "ring", id, color: last ? GOLD : VIOLET, r: last ? 13 : 12, pulse: last || !i, label: mark(data, id),
+        sub: !i ? lookupNote(f, lookup(f, id) ?? { id }) : last ? "answer · hop " + i : "hop " + i, delay: i ? 1000 + (i - 1) * 1300 : 100 });
+    });
+    lit(kinds);
+    const kind = kinds[kinds.length - 1];
+    const edge = data.edges.get(TD.edgeKey(chain[chain.length - 2], far.id));
+    const reason = edge ? why(edge, kind).replace(/([^.!?])$/, "$1.") : "";
+    const seedHolds = f.gold.filter(g => g.seed).length;
+    found(seedHolds, "in the search seeds");
+    later(300 + (chain.length - 1) * 1300, () => found(Math.min(f.goldsInPool, seedHolds + 1), "after this chain"));
+    if (chain.length === 2) say("**" + esc(far.title) + "** joined through " + aChip(kind) + " from **" + esc(mark(data, chain[0])) + "**. " + (reason ? esc(reason) + " " : "") + "The link, not the question, found it.");
+    else say("**" + esc(far.title) + "** is " + (chain.length - 1) + " links from the seed **" + esc(mark(data, chain[0])) + "**: " + kinds.map(aChip).join(", then ") +
+      ", by way of **" + esc(mark(data, chain[chain.length - 2])) + "**. " + (reason ? esc(reason) + " " : "") + "The links, not the question, found it.");
+  }
+  function threadAll(f) {   // every answer at once: the few hubs that open the way to all of them
+    view("graph"); T.go(1, false);
+    const { data } = R();
+    const others = f.gold.filter(g => g.inPool && !g.seed && data.expansion[g.id]);
+    const seedHolds = f.gold.filter(g => g.seed).length;
+    if (!others.length) {
+      found(f.goldsInPool, "in the pool");
+      say("Links are how a second hop happens: a passage the question never matches, reached from one it does.");
+      return;
+    }
+    const edges = new Map(), parents = new Map(), inChains = new Set();
+    for (const g of others) {
+      const chain = chainOf(data, g.id);
+      chain.forEach((id, i) => { inChains.add(id); if (i) edges.set(chain[i - 1] + ">" + id, [chain[i - 1], id]); });
+      const parent = chain[chain.length - 2];
+      parents.set(parent, (parents.get(parent) ?? 0) + 1);
+    }
+    closeUp([...inChains], .92, { x: 130, y: 72 });
+    const hopCount = {};
+    [...edges.values()].sort((a, b) => hopOf(data, a[1]) - hopOf(data, b[1])).slice(0, 30).forEach(([from, to]) => {
+      const hop = hopOf(data, to), kind = kindAt(data, to);
+      hopCount[hop] = (hopCount[hop] ?? 0) + 1;
+      put({ type: "thread", from, to, color: families[kind]?.color ?? GOLD, dur: 800, delay: 200 + (hop - 1) * 1300 + hopCount[hop] * 70 });
+    });
+    const top = [...parents].sort((a, b) => b[1] - a[1]);
+    const seedsIn = [...inChains].filter(id => data.seedIds.has(id));
+    seedsIn.forEach(id => put({ type: "ring", id, color: VIOLET, r: 10, pulse: false, label: seedsIn.length <= 3 ? mark(data, id) : undefined, sub: seedsIn.length <= 3 ? "search seed" : undefined, delay: 100 }));
+    top.filter(([id]) => !data.seedIds.has(id)).forEach(([id, n], i) => put({ type: "ring", id, color: VIOLET, r: 11, pulse: false, label: i < 2 ? mark(data, id) : undefined,
+      sub: i < 2 ? "opens the way to " + n : undefined, delay: 900 + i * 120 }));
+    const named = new Set(ranked(f).filter(g => !g.seed).slice(0, 3).map(g => g.id));   // three are named; the rest wear their GNN rank only, so the chains stay in view
+    others.forEach((g, i) => {
+      put({ type: "ring", id: g.id, color: GOLD, r: 12, pulse: false, label: named.has(g.id) ? g.title : undefined, sub: named.has(g.id) ? "answer · GNN #" + g.gnn : undefined, delay: 1400 + i * 110 });
+      if (!named.has(g.id) && g.gnn) put({ type: "num", id: g.id, n: g.gnn > 99 ? "99+" : g.gnn, color: GOLD, delay: 1500 + i * 110 });
+    });
+    lit([...new Set([...edges.values()].map(([, to]) => kindAt(data, to)))]);
+    found(seedHolds, "in the search seeds");
+    later(1500 + (Math.max(...Object.keys(hopCount).map(Number)) - 1) * 1300, () => found(f.goldsInPool, "once the links are followed"));
+    const names = top.slice(0, 3).map(([id, n]) => "**" + esc(mark(data, id)) + "**" + (top.length > 1 ? " (" + n + ")" : "")).join(", ");
+    if (others.length === 1) say("The pool now holds **" + f.goldsInPool + " of the " + f.golds + "** " + noun(f) + ": " + seedHolds + " from the search, one by a link. In the pool is not first in line; ranking is what the next chapters are for.");
+    else say("All **" + others.length + "** " + noun(f) + " the seeds miss are reached by links, and by few: " + (top.length === 1 ? "one passage opens the way to every one, " : top.length + " passages open the way, ") + names +
+      (top.length > 3 ? " and " + (top.length - 3) + " more" : "") + ".");
   }
 
   // ---------- why each kind of link is there: one real link of each, with the rule that fired
@@ -552,7 +788,7 @@
       const color = families[kind].color;
       if (!ex) { unclose(); say("{" + kind + ":" + kindName(kind) + "}: none in this pool."); return; }
       const na = data.titles.get(ex.from), nb = data.titles.get(ex.to);
-      closeUp([ex.from, ex.to], .36);
+      closeUp([ex.from, ex.to], .86, { x: 110, y: 70 });
       put({ type: "ring", id: ex.from, color, r: 12, pulse: false, label: na, delay: 150 });
       put({ type: "ring", id: ex.to, color, r: 12, pulse: false, label: nb, delay: 550 });
       put({ type: "thread", from: ex.from, to: ex.to, color, dur: 1000, delay: 250 });
@@ -580,84 +816,232 @@
     const far = farthest(f);
     return data.byId.get(far?.id ?? f.gold.find(g => g.inPool)?.id ?? f.seedList[0]?.id) ?? null;
   }
+  const qPoint = () => {   // the foot of the question pill, on the graph's canvas: where a search leaves from
+    const field = by("scene-field").getBoundingClientRect(), p = pillEl.getBoundingClientRect();
+    return { x: p.left + p.width / 2 - field.left, y: p.bottom - field.top };
+  };
+  // Helpers of the features chapter. Everything here is read from the links on screen or from the recorded inputs; the
+  // route counts and distances are counted on the drawn links to make a feature visible, and the page says so.
+  function neighboursOf(data, kinds) {
+    const adj = new Map();
+    const add = (from, to, edge) => { if (!adj.has(from)) adj.set(from, []); adj.get(from).push([to, edge]); };
+    for (const e of data.graph.pairs) {
+      if (!e.types.some(t => kinds.includes(t))) continue;
+      add(e.a.id, e.b.id, e);
+      add(e.b.id, e.a.id, e);
+    }
+    return adj;
+  }
+  function routeCounts(data, adj, rounds) {   // routes of 0, 1, 2 ... links from the seeds to each passage
+    const layers = [new Map([...data.seedIds].map(id => [id, 1]))];
+    for (let r = 0; r < rounds; r++) {
+      const next = new Map();
+      for (const [id, n] of layers[r]) for (const [to] of adj.get(id) ?? []) next.set(to, (next.get(to) ?? 0) + n);
+      layers.push(next);
+    }
+    return layers;
+  }
+  function distancesFrom(adj, id, max) {   // links from one passage to the others, breadth first
+    const dist = new Map([[id, 0]]);
+    let edge = [id];
+    for (let d = 1; d <= max; d++) {
+      const next = [];
+      for (const at of edge) for (const [to] of adj.get(at) ?? []) if (!dist.has(to)) { dist.set(to, d); next.push(to); }
+      edge = next;
+    }
+    return dist;
+  }
+  // column names as a reader would say them; only words the recorded names already hold, none invented
+  const PLAIN = { dense_rr: "meaning search rank", splade_rr: "word search rank", rrf: "combined rank", agreement: "searches agree", is_seed: "is a seed", dense_cos: "question match",
+    dist1: "1 link from a seed", dist2: "2 links from a seed", dist3: "3 links from a seed", distunreached: "no seed in reach", seeds_2hop_frac: "seeds within 2 links",
+    deg_pool: "links in the pool", deg_global: "links in the corpus", walks2: "2-link routes", component_size: "component size", seed_component: "shares a seed's component" };
+  function plain(name) {
+    const base = name.replace(/_STRUCT$/, "");
+    if (PLAIN[base]) return PLAIN[base];
+    return base.replace(/^log_/, "log ").replace(/_h(\d)$/, " · hop $1").replace("ring_qmean", "ring mean match").replace("ring_qmax", "ring best match").replaceAll("_", " ");
+  }
+  function inputCells(ins, key, row) {   // [raw, z] of one passage for every column of a block
+    const cols = ins.blocks[key], width = cols.length;
+    const [raw, z] = key === "SEMB" ? ins.readouts.gnn_SEMB : key === "CHAIN" ? ins.readouts.gnn_chains : ins.readouts[key];
+    return cols.map(([name, formula], j) => ({ name, formula, raw: raw[row * width + j], z: z ? z[row * width + j] : raw[row * width + j] }));
+  }
+  function inputRows(ins, key, row, n = 3) {   // the columns of one input block that stand out most for this passage
+    return inputCells(ins, key, row).map(c => ({ ...c, name: plain(c.name) })).sort((a, b) => Math.abs(b.z) - Math.abs(a.z)).slice(0, n);
+  }
+
+  // One input block, one picture on the graph: the graph takes the colours of that input for every passage, the candidate
+  // carries a card with its own recorded values, and the part of the graph the input is about moves.
+  function blockVisual(f, data, ins, cand, chain, key) {
+    annClear(); scene.flash(null); lit(null);
+    T.showInput(key);
+    if (key === "SEMB") scene.setSignal(null);   // every passage has one: lighting them all hides the graph
+    const name = T.blocks[key][0], title = cand.title;
+    const adjS = neighboursOf(data, [data.structural]), adjAll = neighboursOf(data, [data.structural, "N", "K"]);
+    const seeds = f.seedList.filter(s => s.rank).sort((a, b) => a.rank - b.rank);
+    const entry = lookup(f, cand.id);
+    const nodes = data.graph.nodes, isBase = nd => data.seedIds.has(nd.id) || nd.base;
+    const hop = nd => (isBase(nd) ? 0 : hopOf(data, nd.id) || 9);
+    if (key === "SEMB") put({ type: "card", id: cand.id, title: name, subject: title, strip: inputCells(ins, key, cand.row).map(c => c.z), note: "64 numbers · gold high, violet low", color: GOLD, dur: 1700, delay: 350 });
+    else put({ type: "card", id: cand.id, title: name, subject: title, rows: inputRows(ins, key, cand.row), color: GOLD, dur: 1700, delay: 350 });
+    put({ type: "ring", id: cand.id, color: GOLD, r: 13, pulse: true });
+    let words = "";
+    if (key === "rank") {
+      seeds.slice(0, 3).forEach((s, j) => {
+        put({ type: "thread", from: qPoint, to: s.id, color: VIOLET, dur: 800, delay: 100 + j * 170 });
+        put({ type: "num", id: s.id, n: s.rank, color: VIOLET, delay: 700 + j * 170 });
+      });
+      words = entry?.rank ? "The first search puts **" + esc(title) + "** at **" + rankText(entry.rank) + "**." :
+        "**" + esc(title) + "** is in neither search list, so its search inputs are blank: only the links can bring it to the model.";
+    } else if (key === "dense_cos") {
+      const [raw] = ins.readouts.dense_cos, w = ins.blocks.dense_cos.length;
+      const cos = id => raw[data.byId.get(id).row * w];
+      const best = seeds[0] && seeds[0].id !== cand.id ? seeds[0] : null;
+      put({ type: "thread", from: qPoint, to: cand.id, color: GOLD, label: "meaning match", sub: "cosine " + fix(cos(cand.id)), dur: 1200, delay: 150 });
+      if (best) put({ type: "thread", from: qPoint, to: best.id, color: VIOLET, label: "best search hit", sub: "cosine " + fix(cos(best.id)), dur: 1200, delay: 650 });
+      words = "How close each passage sits to the question in meaning: **" + fix(cos(cand.id)) + "** for **" + esc(title) + "**" + (best ? ", against **" + fix(cos(best.id)) + "** for the best search hit." : ".");
+    } else if (key === "topo_STRUCT") {
+      chain.forEach((id, j) => {
+        const last = j === chain.length - 1;
+        if (j) put({ type: "thread", from: chain[j - 1], to: id, color: families[kindAt(data, id)]?.color ?? GOLD, dur: 800, delay: 200 + (j - 1) * 900 });
+        put({ type: "num", id, n: j, color: last ? GOLD : VIOLET, ring: !last, delay: j ? 900 + (j - 1) * 900 : 150 });
+      });
+      const deg = (adjS.get(cand.id) ?? []).length;
+      words = chain.length > 1 ? "**" + esc(title) + "** sits **" + (chain.length - 1) + " link" + (chain.length > 2 ? "s" : "") + "** from its seed (numbers count the hops) and has **" + deg + "** structural link" + (deg === 1 ? "" : "s") + "."
+        : "**" + esc(title) + "** is itself a search hit: distance 0.";
+    } else if (key === "depth_STRUCT") {
+      const level = d => (d === 0 ? 1 : d === 1 ? .72 : d === 2 ? .46 : d === 3 ? .28 : .08);
+      const counts = {};
+      for (const nd of nodes) { const d = hop(nd); counts[d] = (counts[d] ?? 0) + 1; }
+      scene.setSignal({ values: new Map(nodes.map(nd => [nd.id, level(hop(nd))])), paths: [], focus: cand.id });
+      const group = hop(cand);
+      words = "Passages are grouped by exact distance from the search hits: " + Object.entries(counts).filter(([d]) => d < 9).map(([d, n]) => "**" + num(n) + "** at " + d).join(", ") + ". **" + esc(title) + "** is in the group at **" + group + "**.";
+    } else if (key === "SEED") {
+      seeds.slice(0, 4).forEach((s, j) => {
+        put({ type: "thread", from: cand.id, to: s.id, color: VIOLET, dur: 800, delay: 250 + j * 220 });
+        put({ type: "ring", id: s.id, color: VIOLET, r: 9, pulse: false, faint: true, delay: 500 + j * 220 });
+      });
+      words = "How much **" + esc(title) + "** resembles the search seeds, on average and for its closest one: it is held up against the top " + Math.min(4, seeds.length) + " here.";
+    } else if (key === "WALK" || key === "WALKF") {
+      const adj = key === "WALK" ? adjS : adjAll;
+      const layers = routeCounts(data, adj, 2);
+      const level = n => (n ? Math.min(1, .28 + Math.log1p(n) / Math.log1p(14) * .72) : .06);
+      const phase = p => {
+        const values = new Map(nodes.map(nd => [nd.id, data.seedIds.has(nd.id) ? 1 : p ? level(layers[p].get(nd.id)) : .06]));
+        const flows = [];
+        if (p) {
+          const on = chain[p - 1] != null && chain[p] != null ? data.edges.get(TD.edgeKey(chain[p - 1], chain[p])) : null;
+          if (on) flows.push({ edge: on, from: chain[p - 1], amount: 2 });
+          for (const [id] of layers[p - 1]) for (const [, edge] of adj.get(id) ?? []) if (flows.length < 26) flows.push({ edge, from: id, amount: 1 });
+        }
+        scene.setSignal({ values, paths: flows, focus: cand.id });
+      };
+      phase(0);
+      later(900, () => phase(1));
+      later(2000, () => phase(2));
+      const n2 = layers[2].get(cand.id) ?? 0;
+      later(2200, () => put({ type: "ring", id: cand.id, color: GOLD, r: 16, pulse: false, label: n2 + (n2 === 1 ? " route" : " routes") + " from the seeds", sub: "of two links, counted on these links" }));
+      words = (key === "WALK" ? "Routes from the seeds along the structural links: walkers set off, one link at a time. " : "The same routes over every kind of link, not only the structural ones. ") +
+        "**" + esc(title) + "** is reached by **" + n2 + "** route" + (n2 === 1 ? "" : "s") + " of two links.";
+    } else if (key === "DISTS") {
+      const dist = distancesFrom(adjS, cand.id, 3);
+      const level = d => (d == null ? .07 : d === 0 ? 1 : d === 1 ? .78 : d === 2 ? .5 : .3);
+      scene.setSignal({ values: new Map(nodes.map(nd => [nd.id, level(dist.get(nd.id))])), paths: [], focus: cand.id });
+      const near = f.seedList.map(s => ({ s, d: dist.get(s.id) })).filter(x => x.d > 0).sort((a, b) => a.d - b.d);
+      near.slice(0, 8).forEach((x, j) => put({ type: "num", id: x.s.id, n: x.d, color: VIOLET, ring: true, delay: 250 + j * 120 }));
+      words = near.length ? "How far the seeds are from **" + esc(title) + "**: **" + near.length + "** of the " + f.seeds + " lie within three links, the nearest at **" + near[0].d + "**."
+        : "No seed lies within three structural links of **" + esc(title) + "**.";
+    } else if (key === "SEMB") {
+      put({ type: "thread", from: qPoint, to: cand.id, color: GOLD, label: "question and passage", sub: "read together", dur: 1400, delay: 150 });
+      words = "The model reads the question and **" + esc(title) + "** together and keeps 64 numbers about how they fit; each checkpoint learns its own.";
+    } else if (key === "CHAIN") {
+      const kinds = [];
+      chain.forEach((id, j) => {
+        if (!j) return;
+        const kind = kindAt(data, id);
+        kinds.push(kind);
+        put({ type: "thread", from: chain[j - 1], to: id, color: families[kind]?.color ?? GOLD, label: families[kind]?.label ?? "link", sub: "link " + j, dur: 900, delay: 200 + (j - 1) * 1000 });
+      });
+      words = kinds.length ? "The kinds of link on the way from a seed to **" + esc(title) + "**: " + kinds.map(kindName).join(", then ") + ". The model learns which sequences point at answers." : "**" + esc(title) + "** is a search hit: no chain.";
+    }
+    say("**" + name + ".** " + words);
+  }
+
   function featuresStep(f, k) {
-    view("side");
+    if (k === 4) { worthStep(f); return; }
+    view("graph");
     T.go(2, false);
     const { data } = R();
-    const mine = token, last = k === 4;
+    const mine = token;
     const cand = pickCandidate(f, data);
-    if (cand) T.select(cand.id, {});
-    panel(last ? "What each input is worth" : GROUPS[k][0], "What it is scored on · " + (k + 1) + " of 5");
-    const lead = h("p", "bc-say");
-    if (cand && !last) lead.append(document.createTextNode("Reading the inputs of "), h("b", "", cand.title), document.createTextNode(" (" + lookupNote(f, lookup(f, cand.id)) + ")."));
-    else if (last) lead.textContent = "Take one input away, let the same checkpoint rerank the same pool, and see what is lost.";
-    chart.append(lead);
-    const host = h("div", last ? "bf-worth" : "bf-list");
-    chart.append(host);
-    say(last ? "Which inputs carry the ranking? Each row removes one for every candidate; nothing is retrained." : GROUPS[k][2]);
+    say(GROUPS[k][2]);
+    if (!cand) return;
+    T.select(cand.id, {});
+    const chain = chainOf(data, cand.id);
+    // the view holds everything the blocks draw to: the chain, the four best-ranked seeds and the three seeds nearest by links
+    const dist = distancesFrom(neighboursOf(data, [data.structural]), cand.id, 3);
+    const byRank = f.seedList.filter(s => s.rank).sort((a, b) => a.rank - b.rank).slice(0, 4).map(s => s.id);
+    const nearest = f.seedList.map(s => ({ id: s.id, d: dist.get(s.id) })).filter(x => x.d > 0).sort((a, b) => a.d - b.d).slice(0, 3).map(x => x.id);
+    const around = [...new Set([...byRank, ...nearest])];
+    closeUp([...chain, ...around], .92, { x: 92, y: 50 }, { w: CARD_W, h: 103 });
     T.details().then(ins => {
-      if (mine !== token || !cand) return;
-      if (last) { worth(ins); return; }
+      if (mine !== token) return;
       const keys = GROUPS[k][1].filter(key => ins.blocks[key]);
-      if (!keys.length) { host.append(h("p", "bc-note", "This run records no inputs of this kind.")); return; }
-      const cards = keys.map(key => {
-        const cols = ins.blocks[key], width = cols.length;
-        const [raw, z] = key === "SEMB" ? ins.readouts.gnn_SEMB : key === "CHAIN" ? ins.readouts.gnn_chains : ins.readouts[key];
-        const at = cand.row * width;
-        const entries = cols.map(([name, formula], j) => ({ name, formula, raw: raw[at + j], z: z ? z[at + j] : raw[at + j] }))
-          .sort((a, b) => Math.abs(b.z) - Math.abs(a.z)).slice(0, 4);
-        const el = h("article", "bf-card");
-        const top = h("header");
-        top.append(h("h4", "", T.blocks[key][0]), h("small", "", width + (width === 1 ? " value" : " values")));
-        el.append(top, h("p", "bf-desc", T.blocks[key][1]));
-        const bars = h("div", "bf-bars"), fills = [];
-        for (const e of entries) {
-          const line = h("div", "bf-line");
-          const name = h("abbr", "", e.name.replaceAll("_", " "));
-          name.title = e.formula;
-          const track = h("span", "bf-track"), fill = h("i", e.z < 0 ? "neg" : "");
-          track.append(fill);
-          fills.push(() => { const w = Math.min(50, Math.abs(e.z) / 3 * 50); fill.style.width = w + "%"; fill.style.left = (e.z < 0 ? 50 - w : 50) + "%"; });
-          line.append(name, track, h("em", "", sgn(e.z) + " z"), h("small", "", fix(e.raw, 3)));
-          bars.append(line);
-        }
-        el.append(bars, h("p", "bf-foot", width > entries.length ? "The " + entries.length + " of " + width + " values that stand out most for this passage." : "z compares the value to the retrieved passages."));
-        host.append(el);
-        return { key, el, fills };
-      });
-      cards.forEach((c, i) => later(250 + i * 1900, () => {
-        for (const other of cards) other.el.classList.toggle("is-now", other === c);
-        c.el.classList.add("is-on");
-        afterPaint(() => c.fills.forEach(fn => fn()));
-        T.showInput(c.key);
-        say("**" + T.blocks[c.key][0] + ".** " + T.blocks[c.key][1]);
-        chart.scrollTo({ top: Math.max(0, c.el.offsetTop - 90), behavior: motion.matches ? "auto" : "smooth" });
-      }));
-    }).catch(() => { if (mine === token) host.append(h("p", "bc-note", "The input breakdown could not be loaded.")); });
+      if (!keys.length) { say("This run records no inputs of this kind."); return; }
+      keys.forEach((key, i) => later(120 + i * 4200, () => blockVisual(f, data, ins, cand, chain, key)));
+    }).catch(() => { if (mine === token) say("The input breakdown could not be loaded."); });
+  }
 
+  // the last step: what each input is worth. One card of bars on the graph's free column, and the answers wear their rank
+  // while one input at a time is taken away (the recorded removal tests: same checkpoint, same pool, nothing retrained)
+  function worthStep(f) {
+    view("graph");
+    T.go(2, false);
+    const { data } = R();
+    const mine = token;
+    const golds = goldNodes(data).sort((a, b) => data.ranks.gnn.positions[a.row] - data.ranks.gnn.positions[b.row]);
+    const cap = by("scene-field").offsetWidth < 640 ? 5 : 10;
+    say("Which inputs carry the ranking? Take one away, let the same checkpoint rerank the same pool, and watch where the answers land.");
+    closeUp(golds.map(n => n.id), .92, { x: 92, y: 50 }, { w: CARD_W, h: 40 + cap * 21 });
+    T.details().then(ins => { if (mine === token) worth(ins); }).catch(() => { if (mine === token) say("The input breakdown could not be loaded."); });
+
+    function badges(ranks) {   // every answer wears its rank under the removal test
+      ann.items = ann.items.filter(item => item.type !== "num");
+      golds.slice(0, 8).forEach((nd, i) => {
+        const p = ranks.positions[nd.row];
+        put({ type: "num", id: nd.id, n: p > 99 ? "99+" : p, color: p <= 5 ? GOLD : MUTED, ring: p <= 5, delay: i * 50, dur: 450 });
+      });
+    }
     function worth(ins) {
-      const golds = goldNodes(data), g = golds.length;
+      const g = golds.length;
       const readout = ranked => ({ top5: golds.filter(n => ranked.positions[n.row] <= 5).length, mean: golds.reduce((s, n) => s + ranked.positions[n.row], 0) / Math.max(1, g) });
       const full = readout(data.ranks.gnn);
       const items = Object.keys(ins.blocks).filter(key => ins.ablations[key]).map(key => {
         const s = readout(ins.ablations[key][1]);
         return { key, ...s, loss: s.mean - full.mean };
-      }).sort((a, b) => b.loss - a.loss);
-      if (!items.length) { host.append(h("p", "bc-note", "This run records no removal tests.")); return; }
+      }).sort((a, b) => b.loss - a.loss).slice(0, cap);
+      if (!items.length || !golds.length) { say("This run records no removal tests."); return; }
       const max = Math.max(1e-9, ...items.map(it => Math.abs(it.loss)));
-      const rows = items.map(it => {
-        const line = h("div", "bf-w");
-        const bar = h("span", "bf-wbar"), fill = h("i", it.loss < 0 ? "neg" : "");
-        bar.append(fill);
-        line.append(h("b", "", T.blocks[it.key][0]), bar, h("em", "", sgn(it.loss, 1) + " places"), h("small", "", "avg answer rank " + fix(full.mean, 1) + " → " + fix(it.mean, 1) + " · top five " + it.top5 + "/" + g));
-        host.append(line);
-        return { line, fill, width: Math.abs(it.loss) / max * 100 };
-      });
-      host.append(h("p", "bc-note", "Recorded, not retrained: the input is removed for every candidate and the GNN reranks the same pool. Full model: average answer rank " + fix(full.mean, 1) + ", " + full.top5 + " of " + g + " in its top five."));
+      const card = put({ type: "card", id: golds[0].id, noLeader: true, title: "Without one input", sub: "average answer rank, now " + fix(full.mean, 1), hl: null, color: GOLD, dur: 1500, delay: 250,
+        rows: items.map(it => ({ name: T.blocks[it.key][0], frac: Math.abs(it.loss) / max, neg: it.loss < 0, text: sgn(it.loss, 1) })) });
       found(full.top5, "GNN top five, every input");
-      rows.forEach((r, i) => later(300 + i * 260, () => { r.line.classList.add("is-on"); afterPaint(() => { r.fill.style.width = r.width + "%"; }); }));
-      const top = items[0];
-      later(300 + rows.length * 260, () => say("**" + T.blocks[top.key][0] + "** carries the most here: without it the answers’ average rank slips from **" + fix(full.mean, 1) + "** to **" + fix(top.mean, 1) + "**."));
+      badges(data.ranks.gnn);
+      let at = 1900;
+      const times = items.map(it => { const t = at; at += Math.abs(it.loss) < .05 ? 900 : 1900; return t; });
+      items.forEach((it, i) => later(times[i], () => {
+        card.hl = i;
+        badges(ins.ablations[it.key][1]);
+        found(it.top5, "without " + T.blocks[it.key][0].toLowerCase());
+        say("Without **" + T.blocks[it.key][0] + "** the answers’ average rank goes from **" + fix(full.mean, 1) + "** to **" + fix(it.mean, 1) + "** (top five: " + it.top5 + " of " + g + ").");
+        scene.setOverlay(paint);
+      }));
+      later(at, () => {
+        card.hl = null;
+        badges(data.ranks.gnn);
+        found(full.top5, "GNN top five, every input");
+        const top = items[0];
+        say("**" + T.blocks[top.key][0] + "** carries the most here: without it the answers’ average rank slips from **" + fix(full.mean, 1) + "** to **" + fix(top.mean, 1) + "**. Recorded, not retrained.");
+        scene.setOverlay(paint);
+      });
     }
   }
 
@@ -794,7 +1178,7 @@
       if (mine !== token) return;
       const msgs = (climber ? ins.neighbours[climber.row] ?? [] : []).slice(0, 6);
       const paths = msgs.map(([from, , alt]) => { const edge = data.edges.get(TD.edgeKey(climber.id, from)); return edge ? { edge, from, amount: gnn.values[climber.row] - alt } : null; }).filter(Boolean);
-      if (paths.length) closeUp([climber.id, ...paths.map(p => p.from)], .6);
+      if (paths.length) closeUp([climber.id, ...paths.map(p => p.from)], .86, { x: 90, y: 64 });
       for (let i = 0; i < 4; i++) later(700 + i * 900, () => pulse(ease((i + 1) / 4), paths));
     }).catch(() => { for (let i = 0; i < 4; i++) later(700 + i * 900, () => pulse(ease((i + 1) / 4), [])); });
     if (dur) rafId = requestAnimationFrame(tick); else { paint(1); done(); }
@@ -816,7 +1200,7 @@
         f => {
           T.go(0, false);
           const seeds = [...f.seedList].filter(s => s.rank).sort((a, b) => a.rank - b.rank);
-          closeUp(f.seedList.map(s => s.id), .52);
+          closeUp(f.seedList.map(s => s.id), .9, { x: 110, y: 64 });
           f.seedList.forEach((s, i) => put({ type: "ring", id: s.id, color: VIOLET, r: 10, pulse: false, faint: true, delay: 250 + i * 70 }));
           seeds.slice(0, 5).forEach((s, i) => put({ type: "num", id: s.id, n: s.rank, color: VIOLET, delay: 500 + i * 160 }));
           if (seeds[0]) put({ type: "ring", id: seeds[0].id, color: VIOLET, r: 13, label: seeds[0].title, sub: "closest to the question", delay: 600 });
@@ -838,43 +1222,7 @@
       id: "thread", name: "Follow the thread", page: "thread", view: "graph",
       count: () => 3,
       setup(f) { setView("graph"); allLinks(); openDrawer(false, true); T.go(1, false); refit(); },
-      steps: [
-        f => {
-          view("graph"); T.go(1, false);
-          const far = farthest(f);
-          const seedHolds = f.gold.filter(g => g.seed).length;
-          found(seedHolds, "in the " + f.seeds + " search seeds");
-          if (!far) {
-            f.gold.filter(g => g.inPool).forEach((g, i) => put({ type: "ring", id: g.id, color: GOLD, r: 13, label: g.title, sub: "answer · " + lookupNote(f, g), delay: i * 140 }));
-            say("The search seeds already hold **" + seedHolds + " of the " + f.golds + "** " + noun(f) + ". Here the links add little.");
-            return;
-          }
-          const from = lookup(f, far.via.from) ?? { id: far.via.from, title: far.via.fromTitle };
-          T.select(far.via.from, { seed: isSeed(f, far.via.from) });
-          closeUp([from.id, far.id], .34);
-          put({ type: "ring", id: from.id, color: VIOLET, r: 12, label: from.title, sub: lookupNote(f, from), delay: 100 });
-          put({ type: "ring", id: far.id, color: GOLD, r: 13, dashed: true, label: far.title, sub: far.dense ? "meaning search " + rankText(far.dense) + " · out of reach" : "in neither search list", delay: 700 });
-          say("The seeds hold **" + seedHolds + " of the " + f.golds + "** " + noun(f) + ". **" + esc(far.title) + "** is not one" +
-            (far.dense ? ": the meaning search ranks it " + rankText(far.dense) + "." : ": neither search lists it."));
-        },
-        f => {
-          view("graph"); T.go(1, false);
-          const far = farthest(f);
-          if (!far) { found(f.goldsInPool, "in the pool"); say("Links are how a second hop happens: a passage the question never matches, reached from one it does."); return; }
-          const kind = far.via.kind;
-          T.select(far.id, { seed: false });
-          closeUp([far.via.from, far.id], .5);
-          put({ type: "ring", id: far.via.from, color: VIOLET, r: 12, pulse: false, label: far.via.fromTitle, sub: lookupNote(f, lookup(f, far.via.from)) });
-          put({ type: "ring", id: far.id, color: GOLD, r: 13, label: far.title, sub: "reached by the link", delay: 1100 });
-          put({ type: "thread", from: far.via.from, to: far.id, color: GOLD, label: families[kind]?.label ?? "link", dur: 1100, delay: 150 });
-          lit([kind]);
-          const edge = R().data.edges.get(TD.edgeKey(far.via.from, far.id));
-          const reason = edge ? why(edge, kind) : "";
-          found(f.gold.filter(g => g.seed).length, "in the search seeds");
-          later(1300, () => found(f.goldsInPool, "once the link is followed"));
-          say("**" + esc(far.title) + "** joined through " + withArticle(chip(kind)) + " from **" + esc(far.via.fromTitle) + "**. " + (reason ? esc(reason) + " " : "") + "The link, not the question, found it.");
-        },
-      ],
+      steps: [f => threadReach(f), f => threadLink(f), f => threadAll(f)],
     },
     {
       id: "why", name: "Why a link is there", page: "haystack", view: "side",
@@ -883,9 +1231,9 @@
       steps: [f => reasonsStep(f)],
     },
     {
-      id: "features", name: "What it is scored on", page: "rankers", view: "side",
+      id: "features", name: "What it is scored on", page: "rankers", view: "graph",
       count: () => 5,
-      setup(f) { setView("side"); allLinks(); openDrawer(false, true); T.go(2, false); refit(); },
+      setup(f) { setView("graph"); allLinks(); openDrawer(false, true); T.go(2, false); refit(); },
       steps: [f => featuresStep(f, 0), f => featuresStep(f, 1), f => featuresStep(f, 2), f => featuresStep(f, 3), f => featuresStep(f, 4)],
     },
     {
@@ -981,9 +1329,6 @@
     titles.append(h("p", "bc-kicker", kicker), h("h3", "bc-title", title));
     head.append(titles);
     chart.append(head);
-    if (facts && S2 && !S2.swap[facts.key]) {   // the tour records three datasets; say so when the question comes from another
-      chart.append(h("p", "bc-note", "The tour records 2Wiki, HotpotQA and MuSiQue; this question’s dataset (" + facts.dataset + ") is not one of them, so the tabs show those three."));
-    }
     return head;
   }
   function dsTabs(head, active, pick) {
@@ -999,6 +1344,9 @@
       row.append(button);
     }
     head.append(row);
+    if (facts && S2 && !S2.swap[facts.key]) {   // the tour records three datasets; say so when the question comes from another
+      head.after(h("p", "bc-note", "The tour records 2Wiki, HotpotQA and MuSiQue; this question’s dataset (" + facts.dataset + ") is not one of them, so the tabs show those three."));
+    }
   }
   const dsOf = f => (S2?.swap[f.key] ? f.key : "2wiki");
   const bold = text => text.replace(/\b(higher|lower|level|above|below|slower|faster)\b/g, "\u0001$1\u0002");
@@ -1378,7 +1726,7 @@
         ctx.fillStyle = "#fff6e6"; ctx.globalAlpha = .9; ctx.beginPath(); ctx.arc(d[0], d[1], 3.6, 0, 6.2832); ctx.fill();
         ctx.globalAlpha = .22; ctx.beginPath(); ctx.arc(d[0], d[1], 9, 0, 6.2832); ctx.fill(); ctx.globalAlpha = 1;
       }
-      if (th > .5 && hero.kind) heroPill(ctx, tr.mid[0] - 56, tr.mid[1] - 44, families[hero.kind]?.label ?? "link", null, GOLD, clamp((th - .5) / .4, 0, 1));
+      if (th > .5 && hero.kind) heroPill(ctx, tr.mid[0] - 56, tr.mid[1] - 52, families[hero.kind]?.label ?? "link", hero.hub ? "via " + hero.hub : null, GOLD, clamp((th - .5) / .4, 0, 1));
     }
     const faint = fd > 0 ? 1 : .3 + fa * .35;
     star(ctx, g.B, 2.2 + fd * 1.8, faint, fd > 0 ? GOLD : TEXT);
@@ -1410,11 +1758,22 @@
   function heroKick() { if (!hero.raf) hero.raf = requestAnimationFrame(heroFrame); }
   function heroRun(f) {
     const far = farthest(f);
-    hero.f = f; hero.far = far;
-    hero.from = far ? (lookup(f, far.via.from) ?? { id: far.via.from, title: far.via.fromTitle }) : f.seedList[0] ?? null;
+    hero.f = f; hero.far = far; hero.hub = null;
+    hero.from = f.seedList[0] ?? null;
+    if (far) {   // the thread starts at the seed the answer's chain of links starts from; a hub between them is named on the thread
+      hero.from = lookup(f, far.via.from) ?? { id: far.via.from, title: far.via.fromTitle };
+      try {
+        const { data } = R();
+        const chain = chainOf(data, far.id);
+        hero.from = lookup(f, chain[0]) ?? { id: chain[0], title: data.titles.get(chain[0]) ?? far.via.fromTitle };
+        if (chain.length > 2) hero.hub = data.titles.get(chain[chain.length - 2]) ?? null;
+      } catch { /* the run is not loaded yet: the one-link reading above stands */ }
+    }
     hero.kind = far?.via.kind ?? null;
     hero.top = [...f.seedList].filter(s => s.rank && s.id !== hero.from?.id).sort((a, b) => a.rank - b.rank).slice(0, 4);
-    hero.answer = f.answers?.length ? f.answers[0] + (f.answers.length > 1 ? " and " + (f.answers.length - 1) + " more" : "") : "";
+    const names = f.answers ?? [];
+    const lead = far && names.some(n => String(n).toLowerCase() === String(far.title).toLowerCase()) ? far.title : names[0];
+    hero.answer = names.length ? lead + (names.length > 1 ? " and " + (names.length - 1) + " more" : "") : "";
     by("hero-sr").textContent = f.question + (far ? " " + far.title + " is " + lookupNote(f, far) + ", yet " + withArticle(kindName(far.via.kind)) +
       " from " + far.via.fromTitle + " reaches it." : "") + (hero.answer ? " The answer is " + hero.answer + "." : "");
     hero.clock = motion.matches ? END : 0;
@@ -1431,11 +1790,14 @@
 
   const cards = by("hero-cards");
   window.SECOND_HOP_TRAINED_DATA.index().then(index => {
-    for (const item of index) {
+    // the questions with several answers lead: they are where a link is needed and where the rankers have most to do
+    const lead = ["yglesias-cast", "ashby-films"];
+    const order = item => (lead.includes(item.id) ? lead.indexOf(item.id) : 10 - Math.min(9, item.golds ?? 0));
+    for (const item of [...index].sort((a, b) => order(a) - order(b))) {
       const button = h("button", "hero0-card");
       button.type = "button";
       button.dataset.id = item.id;
-      button.append(h("small", "", item.dataset.replace("MultihopQA", "")), h("b", "", item.label));
+      button.append(h("small", "", item.dataset.replace("MultihopQA", "") + " · " + (item.golds ?? "?") + (item.golds === 1 ? " answer" : " answers")), h("b", "", item.label));
       button.title = item.question;
       button.addEventListener("click", () => { stage.openCase(item.id); });
       cards.append(button);

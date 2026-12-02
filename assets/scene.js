@@ -125,10 +125,10 @@
       schedule();
     }
 
-    function fit(animated = true) {
+    function fit(animated = true, pad = { x: 28, y: 42 }) {
       if (!width || !height || !nodes.length) return;
       if (sky) {
-        aim({ x: 0, y: 0, scale: Math.min((width - insets.left - insets.right) / 1180, (height - insets.top - insets.bottom) / 815) }, animated);
+        aim({ x: 0, y: 0, scale: Math.min((width - insets.left - insets.right - 2 * pad.x) / 1180, (height - insets.top - insets.bottom - 2 * pad.y) / 815) }, animated);
         hasFit = true;
         return;
       }
@@ -139,7 +139,7 @@
         top = Math.min(top, node.y);
         bottom = Math.max(bottom, node.y);
       }
-      const scale = clamp(Math.min((width - insets.left - insets.right - 56) / Math.max(45, right - left), (height - insets.top - insets.bottom - 84) / Math.max(45, bottom - top)), .23, 4.2);
+      const scale = clamp(Math.min((width - insets.left - insets.right - 2 * pad.x) / Math.max(45, right - left), (height - insets.top - insets.bottom - 2 * pad.y) / Math.max(45, bottom - top)), .23, 4.2);
       aim({ x: (left + right) / 2, y: (top + bottom) / 2, scale }, animated);
       hasFit = true;
     }
@@ -161,22 +161,46 @@
       aim({ x: node.x, y: node.y, scale: Math.max(camera.scale, minScale) });
     }
 
-    // Centre the camera on a few passages and zoom until they take about `fraction` of the free space (the story's close-ups).
-    function closeup(ids, fraction = .5, animated = true) {
-      if (!width || !height) return;
+    // The box around some passages (all of them when `ids` is null); the corpus sky is a fixed drawing.
+    function boxOf(ids) {
+      if (!ids && sky) return { left: -590, right: 590, top: -408, bottom: 408, found: 1 };
       let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity, found = 0;
-      for (const id of ids) {
-        const node = layout.get(id);
+      const list = ids ? ids.map(id => layout.get(id)) : nodes;
+      for (const node of list) {
         if (!node || !nodes.includes(node)) continue;
         left = Math.min(left, node.x); right = Math.max(right, node.x);
         top = Math.min(top, node.y); bottom = Math.max(bottom, node.y);
         found++;
       }
-      if (!found) return;
-      const freeX = width - insets.left - insets.right, freeY = height - insets.top - insets.bottom;
-      const scale = clamp(Math.min(freeX * fraction / Math.max(40, right - left), freeY * fraction / Math.max(40, bottom - top)), .23, 7);
+      return found ? { left, right, top, bottom, found } : null;
+    }
+    function scaleIn(box, inset, fraction, pad) {   // the zoom at which the box takes `fraction` of what is left once `pad` px of label room is kept on every side
+      const roomX = width - inset.left - inset.right, roomY = height - inset.top - inset.bottom;
+      const px = Math.min(pad.x, roomX * .2), py = Math.min(pad.y, roomY * .16);   // label room never takes more than a fifth of a narrow region
+      const freeX = roomX - 2 * px, freeY = roomY - 2 * py;
+      return Math.min(freeX * fraction / Math.max(40, box.right - box.left), freeY * fraction / Math.max(40, box.bottom - box.top));
+    }
+    // The best of several free regions (each an inset set) for a group of passages: the one where they fit biggest.
+    function choose(ids, candidates, fraction = 1, pad = { x: 28, y: 42 }) {
+      const box = boxOf(ids);
+      if (!box || !width || !height) return candidates[0];
+      let best = candidates[0], top = -Infinity;
+      for (const inset of candidates) {
+        const s = scaleIn(box, inset, fraction, pad);
+        if (s > top) { top = s; best = inset; }
+      }
+      return best;
+    }
+
+    // Centre the camera on a few passages and zoom until they fill `fraction` of the free space, with room kept for labels
+    // (the story's close-ups). The zoom is capped so the hop chain keeps its surroundings.
+    function closeup(ids, fraction = .9, animated = true, pad = { x: 70, y: 56 }, cap = 3.6) {
+      if (!width || !height) return;
+      const box = boxOf(ids);
+      if (!box) return;
+      const scale = clamp(scaleIn(box, insets, fraction, pad), .23, cap);
       forceFit = false;
-      aim({ x: (left + right) / 2, y: (top + bottom) / 2, scale }, animated);
+      aim({ x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2, scale }, animated);
     }
 
     function setFocus(id, routes = new Map()) {
@@ -686,7 +710,7 @@
     document.fonts.ready.then(schedule);
 
     return {
-      show, setFocus, setSignal, setCorpus, setLinkTypes, setInsets, locate, pin, isPinned, fit, closeup, setOverlay, setLook, setQuiet, flash, project,
+      show, setFocus, setSignal, setCorpus, setLinkTypes, setInsets, locate, pin, isPinned, fit, closeup, choose, setOverlay, setLook, setQuiet, flash, project,
       pause: value => { paused = value; schedule(); },
     };
   }
