@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-WZRJfWvsnNCPcxzZwvyhovnZGqhZaC+8gPGPRbx6wTk='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow">
+<title>About the numbers · Second Hop</title>
+<meta name="description" content="About the numbers on Second Hop: what is measured, on which passages, the two rankers, seeds and intervals, and what the tour leaves out.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b1020">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1020'/%3E%3Cpath d='M7 23C10 12 18 7.5 25 9' fill='none' stroke='%23f3c34f' stroke-width='1.7' stroke-dasharray='2.2 2.6' stroke-linecap='round'/%3E%3Ccircle cx='7' cy='23' r='3.3' fill='%23ede7da'/%3E%3Ccircle cx='25' cy='9' r='6.8' fill='none' stroke='%23f3c34f' stroke-width='1.1' opacity='.55'/%3E%3Ccircle cx='25' cy='9' r='3.5' fill='%23f3c34f'/%3E%3Ccircle cx='17.5' cy='25.5' r='1.3' fill='%23a7afc2'/%3E%3Ccircle cx='11' cy='6.5' r='1.1' fill='%23a7afc2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="stylesheet" href="assets/bridge.css">
+<script>document.documentElement.classList.add("js");</script>
+<script defer src="assets/data.js"></script>
+<script defer src="assets/app.js"></script>
+</head>
+<body data-page="about">
+<canvas class="bgsky" id="bgsky" aria-hidden="true"></canvas>
+<div class="prog" aria-hidden="true"><i></i></div>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+<a class="brand" href="index.html" data-keep><svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M7 23C10 12 18 7.5 25 9" fill="none" stroke="var(--gold)" stroke-width="1.7" stroke-dasharray="2.2 2.6" stroke-linecap="round"/><circle cx="7" cy="23" r="3.3" fill="var(--chalk)"/><circle cx="25" cy="9" r="6.8" fill="none" stroke="var(--gold)" stroke-width="1.1" opacity=".55"/><circle cx="25" cy="9" r="3.5" fill="var(--gold)"/><circle cx="17.5" cy="25.5" r="1.3" fill="var(--mist)"/><circle cx="11" cy="6.5" r="1.1" fill="var(--mist)"/></svg><span>Second Hop</span></a>
+<nav class="nav" id="nav" aria-label="Chapters">
+<ul>
+<li><a href="thread.html" data-keep><span class="n" aria-hidden="true">01</span><span class="sn" aria-hidden="true">Thread</span><span class="ln">Follow the thread</span></a></li>
+<li><a href="haystack.html" data-keep><span class="n" aria-hidden="true">02</span><span class="sn" aria-hidden="true">Haystack</span><span class="ln">Shrink the haystack</span></a></li>
+<li><a href="rankers.html" data-keep><span class="n" aria-hidden="true">03</span><span class="sn" aria-hidden="true">Rankers</span><span class="ln">Meet the rankers</span></a></li>
+<li><a href="swap.html" data-keep><span class="n" aria-hidden="true">04</span><span class="sn" aria-hidden="true">Swap</span><span class="ln">Swap the links</span></a></li>
+<li><a href="race.html" data-keep><span class="n" aria-hidden="true">05</span><span class="sn" aria-hidden="true">Race</span><span class="ln">The race</span></a></li>
+<li><a href="leaderboard.html" data-keep><span class="n" aria-hidden="true">06</span><span class="sn" aria-hidden="true">Board</span><span class="ln">The leaderboard</span></a></li>
+<li><a href="about.html" data-keep aria-current="page"><span class="n" aria-hidden="true">&#8226;</span><span class="sn" aria-hidden="true">About</span><span class="ln">About the numbers</span></a></li>
+<li><a href="../index.html"><span class="n" aria-hidden="true">&#8599;</span><span class="sn" aria-hidden="true">Explorer</span><span class="ln">Open the explorer</span></a></li>
+</ul>
+</nav>
+<button class="qpill" id="qpill" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="qpop"><span class="qdot" aria-hidden="true"></span><span class="ql">Blood Street</span><span class="qd">2Wiki</span><svg class="i-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+<button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="nav" aria-label="Chapters"><svg class="i-menu" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="i-close" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+<div class="qpop" id="qpop" role="dialog" aria-label="Pick a question" hidden>
+<p class="qpop-h">Pick a question <span>every chapter follows it</span></p>
+<div class="qgrid">
+<button type="button" class="qopt" data-q="blood-street" aria-pressed="false"><span class="qo-d">2Wiki</span><span class="qo-l">Blood Street</span><span class="qo-q">What nationality is the director of film Blood Street?</span></button>
+<button type="button" class="qopt" data-q="saw-thanda" aria-pressed="false"><span class="qo-d">2Wiki</span><span class="qo-l">Saw Thanda</span><span class="qo-q">Where did Saw Thanda&#x27;s husband die?</span></button>
+<button type="button" class="qopt" data-q="icc-knockout" aria-pressed="false"><span class="qo-d">HotpotQA</span><span class="qo-l">ICC KnockOut</span><span class="qo-q">The 2000 ICC KnockOut Trophy was the debut of a Jamaican cricketer who is a right-handed what?</span></button>
+<button type="button" class="qopt" data-q="the-newcomers" aria-pressed="false"><span class="qo-d">HotpotQA</span><span class="qo-l">The Newcomers</span><span class="qo-q">What is one of the stars of The Newcomers known for?</span></button>
+<button type="button" class="qopt" data-q="erik-hort" aria-pressed="false"><span class="qo-d">MuSiQue</span><span class="qo-l">Erik Hort</span><span class="qo-q">What county is Erik Hort&#x27;s birthplace a part of?</span></button>
+<button type="button" class="qopt" data-q="southeast-library" aria-pressed="false"><span class="qo-d">MuSiQue</span><span class="qo-l">Southeast Library</span><span class="qo-q">Where does the body of water by the city where the Southeast Library designer died empty into the Gulf of Mexico?</span></button>
+</div>
+</div>
+</header>
+<main id="main" class="about" tabindex="-1">
+<div class="about-wrap">
+  <header class="ab-head">
+    <p class="eyebrow">About</p>
+    <h1 class="display">About the numbers</h1>
+    <p class="lede">What the tour measures, on which passages, with which models, how sure each number is, and what it leaves out. This is the one page meant for reading.</p>
+  </header>
+  <nav class="toc" aria-label="On this page">
+    <p class="eyebrow">On this page</p>
+    <ol>
+      <li><a href="#what">What this is</a></li>
+      <li><a href="#words">The words we use</a></li>
+      <li><a href="#passages">Two sets of passages</a></li>
+      <li><a href="#links">Four kinds of links</a></li>
+      <li><a href="#settings">Three link settings</a></li>
+      <li><a href="#rankers">The two rankers</a></li>
+      <li><a href="#dagger">The rows marked &#8225;</a></li>
+      <li><a href="#sure">Seeds and intervals</a></li>
+      <li><a href="#reach">Reach, in chapter 1</a></li>
+      <li><a href="#shortlist">The shortlist, in chapter 2</a></li>
+      <li><a href="#race">The race, in chapter 5</a></li>
+      <li><a href="#board">The leaderboard, in chapter 6</a></li>
+      <li><a href="#examples">The six questions</a></li>
+      <li><a href="#left-out">What the tour leaves out</a></li>
+    </ol>
+  </nav>
+  <div class="prose">
+    <section id="what" aria-labelledby="h-what">
+      <h2 id="h-what">What this is</h2>
+      <p>Second Hop is a tour of one research project on multi-hop retrieval: finding every passage a question needs, when some of those passages share almost nothing with the question itself. The pipeline has four steps. A <b>first search</b> ranks every passage by meaning and by words, with off-the-shelf models that are never trained here, and blends the two rankings. <b>Links</b> between passages come from fixed rules, not from a large language model: shared names, nearest neighbours in meaning, and the project&#8217;s own rule, which links a passage to every passage whose title it mentions (the rule reads no hyperlinks, but was tuned to rebuild them). A <b>shortlist</b> per question gathers the first search&#8217;s best and what walks along their links reach, with no learned weights. Then one of two small trained rankers picks a top five from the shortlist: the <b>solo ranker</b>, an MLP, scores each passage on its own, and the <b>neighbour-aware ranker</b>, a GNN, reads identical inputs but first passes messages along the links. The rankers are scored by <b>recall@5</b>: the share of a question&#8217;s answer passages in that top five, out of 100.</p>
+      <p>The tour runs no model and computes nothing new. Every number comes from the project&#8217;s own records, and every example question, passage and link is stored, not generated. The controls only switch between recorded settings, and every higher, lower, level, above, below, slower or faster on the pages is read off a recorded 95% interval when the tour is built. The explorer, the other half of this site, is a hands-on workbench with its own saved runs; the numbers on this page belong to the tour.</p>
+      <p class="path-alt"><a href="../index.html">Open the explorer</a></p>
+    </section>
+
+    <section id="words" aria-labelledby="h-words">
+      <h2 id="h-words">The words we use</h2>
+      <p>Plain words on the pages; the usual term in small type here.</p>
+      <dl class="terms">
+        <dt>Answer passages <span class="term">gold passages</span></dt>
+        <dd>The passages a question&#8217;s answer needs, as the benchmark lists them: two to four per question.</dd>
+        <dt>First search <span class="term">first-stage retrieval</span></dt>
+        <dd>A fast search that blends two rankings of every passage, one by meaning and one by words, both from off-the-shelf models that are never trained here.</dd>
+        <dt>Shortlist <span class="term">pool</span></dt>
+        <dd>The passages, per question, that the rankers choose from: the first search&#8217;s best plus what their links reach.</dd>
+        <dt>Solo ranker <span class="term">MLP</span></dt>
+        <dd>A small trained model that scores each shortlisted passage from that passage&#8217;s own inputs, then keeps a top five.</dd>
+        <dt>Neighbour-aware ranker <span class="term">GNN</span></dt>
+        <dd>A small trained model that first lets linked passages on the shortlist exchange what they know, for three rounds, and only then scores them.</dd>
+        <dt>The answer is in the top 5 <span class="term">recall@5</span></dt>
+        <dd>For each question, the share of its answer passages that a ranker puts in its top five, averaged over the questions. On the pages it reads as a number out of 100.</dd>
+        <dt>Held out <span class="term">zero-shot</span></dt>
+        <dd>Read on a benchmark that was left out of the ranker&#8217;s training.</dd>
+        <dt>Links <span class="term">graph edges</span></dt>
+        <dd>Pairs of passages joined for a reason. There are four kinds, below.</dd>
+      </dl>
+    </section>
+
+    <section id="passages" aria-labelledby="h-passages">
+      <h2 id="h-passages">Two sets of passages</h2>
+      <p>Chapters 1, 3, 4 and 6 and the six example questions use each benchmark&#8217;s own passage set: 6,119 passages for 2Wiki, 9,811 for HotpotQA and 11,656 for MuSiQue, with 1,000 questions each. A first-search rank such as #504 counts within that set, and the scores in chapters 4 and 6 are averages over those questions.</p>
+      <p>Chapters 2 and 5 use the full corpora the project trains and develops on: 5,989,847 passages for 2Wiki, 5,233,329 for HotpotQA and 117,534 for MuSiQue. Their questions are development questions; no test split is read anywhere.</p>
+    </section>
+
+    <section id="links" aria-labelledby="h-links">
+      <h2 id="h-links">Four kinds of links</h2>
+      <dl class="terms fams">
+        <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-S"/></svg>Corpus links <span class="term">S</span></dt>
+        <dd>The links the corpus comes with: hyperlinks between articles on 2Wiki and HotpotQA. Chapters 4 and 6 call them hyperlinks. MuSiQue&#8217;s corpus has none, so this switch is off there.</dd>
+        <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-R"/></svg>Rule links <span class="term">R</span></dt>
+        <dd>The project&#8217;s own rule: a passage that names another passage&#8217;s title links to it, and passages cut from the same article link to each other.</dd>
+        <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-N"/></svg>Shared names <span class="term">N</span></dt>
+        <dd>Two passages that name the same person, place or thing, as an off-the-shelf tagger reads them.</dd>
+        <dt><svg viewBox="0 0 40 8" aria-hidden="true" focusable="false"><line x1="1" y1="4" x2="39" y2="4" class="ln-K"/></svg>Nearest neighbours <span class="term">K</span></dt>
+        <dd>Each passage links to the three passages closest to it in meaning.</dd>
+      </dl>
+      <p>Each kind has its own colour and its own line: solid, long dashes, dots, and dash-dot.</p>
+    </section>
+
+    <section id="settings" aria-labelledby="h-settings">
+      <h2 id="h-settings">Three link settings</h2>
+      <p>A ranker reads one setting, both while it is trained and when it is scored. Chapter 4&#8217;s dial switches between them.</p>
+      <ul>
+        <li><b>Text links:</b> shared names and nearest neighbours, links that any collection of text has.</li>
+        <li><b>Rule links:</b> rule links on top of the text links. Both rankers are trained with this setting, and chapters 3, 5 and 6 use it unless a row says otherwise.</li>
+        <li><b>Hyperlinks:</b> corpus links on top of the text links, the setting of the rows marked &#8225;. MuSiQue has no such setting.</li>
+      </ul>
+      <p>When the dial hands a ranker a setting it was not trained with, nothing is retrained: the same fits are read again with other links.</p>
+    </section>
+
+    <section id="rankers" aria-labelledby="h-rankers">
+      <h2 id="h-rankers">The two rankers</h2>
+      <p>The <b>solo ranker</b> looks at one shortlisted passage at a time. Its inputs are the passage&#8217;s first-search ranks, how close it is to the question and to the first search&#8217;s best passages, its place among the links, how often a random walk along the links visits it, and next-hop inputs: a separate small scorer&#8217;s rating of the passage as the next step, through one link, from each of the first search&#8217;s top five.</p>
+      <p>The <b>neighbour-aware ranker</b> starts from the same inputs, then runs three rounds along the links in which each passage mixes in what its neighbours on the shortlist hold. Chapter 3 draws those rounds as notes passing between cards; the colours that blend there are a picture of the idea, not the model&#8217;s numbers.</p>
+      <p>In chapters 3, 4 and 6 the two rankers read the same inputs. The race in chapter 5 times a different pair, and says so on the page: the neighbour-aware ranker without its next-hop inputs (it still reads the walk visits) against the solo ranker with all of its inputs.</p>
+      <p>Chapter 3&#8217;s fingerprint shows the inputs stored for each example passage: its first-search rank and the two ranks that search blends, its closeness in meaning and its number of links. The rest of the solo ranker&#8217;s inputs are not stored per passage.</p>
+    </section>
+
+    <section id="dagger" aria-labelledby="h-dagger">
+      <h2 id="h-dagger">The rows marked &#8225;</h2>
+      <p>A second pair of rankers was trained reading hyperlinks: the &#8225; MLP, and the same MLP with one learned propagation step along the links, shown as &#8225; MLP + propagation. They exist for 2Wiki and HotpotQA only, since MuSiQue has no hyperlinks.</p>
+      <p>Their rows average three seeds, with seed 0&#8217;s number beside the mean. Their held-out rows on 2Wiki come from a single fit at seed 0, trained without 2Wiki, and say so. In chapter 4, the &#8225; MLP read with rule links in place of hyperlinks is filed as a change from its own reading; the propagation model&#8217;s reading with rule links is not filed, and the page says so.</p>
+    </section>
+
+    <section id="sure" aria-labelledby="h-sure">
+      <h2 id="h-sure">Seeds and intervals</h2>
+      <p>Each rule-link ranker is trained three times, with seeds 0, 1 and 2, on each of two training sets. Each set holds the training questions of four datasets: WebQSP over its knowledge graph, SQuAD, 2Wiki, and one of HotpotQA and MuSiQue. The benchmark questions scored on these pages are in neither set. 2Wiki is in both sets, so its scores average 6 fits; HotpotQA and MuSiQue are each in one, so theirs average 3 and 3, and the three fits of the other set give their held-out scores. 2Wiki has no held-out score for these rankers.</p>
+      <p>Every interval is a 95% interval from 2,000 resamples of the questions. The pages turn intervals into words by fixed rules:</p>
+      <ul>
+        <li>A change is <b>higher</b> or <b>lower</b> when its whole interval sits on one side of zero, and <b>level</b> when the interval holds zero.</li>
+        <li>Against a published number, our score is <b>above</b> it when the number sits under our interval, <b>below</b> it when the number sits over it, and <b>level</b> or <b>on par</b> when the number falls inside.</li>
+        <li>A ratio of times is <b>slower</b> or <b>faster</b> when its whole interval sits above or below 1, and <b>level</b> when it holds 1.</li>
+      </ul>
+      <p>Numbers that come from a single fit are labelled seed 0 wherever they appear, including the per-question rankings in chapter 3.</p>
+    </section>
+
+    <section id="reach" aria-labelledby="h-reach">
+      <h2 id="h-reach">Reach, in chapter 1</h2>
+      <p>An answer passage is <b>found by search</b> when the first search ranks it in its top five, <b>one link away</b> when a switched-on kind of link joins it to any of those five, and <b>out of reach</b> otherwise. Reach is not ranking: it says a passage can get onto the shortlist, not that a ranker puts it in the top five.</p>
+    </section>
+
+    <section id="shortlist" aria-labelledby="h-shortlist">
+      <h2 id="h-shortlist">The shortlist, in chapter 2</h2>
+      <p>The shortlist numbers are averages over all development questions on the full corpora, each share with its 95% interval.</p>
+      <ul class="facts">
+        <li><b>2Wiki:</b> about 1,081 passages per question, 0.018% of the corpus, keeping 98.7% of the answer passages (95% interval [98.6, 98.8]).</li>
+        <li><b>HotpotQA:</b> about 706 passages, 0.013% of the corpus, keeping 97.9% ([97.7, 98.1]).</li>
+        <li><b>MuSiQue:</b> about 5,264 passages, 4.5% of a much smaller corpus, keeping 97.8% ([97.4, 98.1]).</li>
+      </ul>
+      <p>The chapter draws each dot of the sky as about 1,000 passages, then zooms in until one dot is one passage. The split it draws between the first search and the walk along links is a sketch, not to scale.</p>
+    </section>
+
+    <section id="race" aria-labelledby="h-race">
+      <h2 id="h-race">The race, in chapter 5</h2>
+      <p>Each ranker answers 200 development questions per dataset, one at a time on two logical CPUs, and the race shows the median time per question. A question&#8217;s time has three parts: building the shortlist from the first search&#8217;s lists, which both rankers share; computing each passage&#8217;s inputs; and the model&#8217;s own pass over them. The timed shortlists hold about 1,074, 697 and 4,814 passages on 2Wiki, HotpotQA and MuSiQue.</p>
+      <ul>
+        <li><b>End to end:</b> all three parts, starting each question with nothing cached.</li>
+        <li><b>Model only:</b> the same run without the shared shortlist step.</li>
+        <li><b>Cold forward:</b> the model&#8217;s pass alone, from that cold run.</li>
+        <li><b>Warm forward:</b> the pass alone again, rerun on inputs already built.</li>
+        <li><b>Warm, batch of 16:</b> the same rerun with sixteen questions at once.</li>
+      </ul>
+      <p>Before the timed questions, each run answers one question untimed, so that one-off start-up work is not counted. The big number is the neighbour-aware ranker&#8217;s time over the solo ranker&#8217;s, with its 95% interval. For the warm runs only that ratio is filed, so their lanes show lengths, not milliseconds. The first search&#8217;s own time is not part of any lane.</p>
+    </section>
+
+    <section id="board" aria-labelledby="h-board">
+      <h2 id="h-board">The leaderboard, in chapter 6</h2>
+      <p>Every published number on the line is taken from that system&#8217;s own paper, on the same benchmark. A system with no comparable number is left off the line and named below it: <b>n/c</b> means its number is on a different passage set, and <b>--</b> means it reports none. Preprints are marked as such. Pointing at a published dot shows whether the system calls a large language model while it builds its index or while it answers, and whether it trains a model on the benchmark&#8217;s data.</p>
+      <p>Our dots carry their 95% intervals as whiskers; the published numbers come without intervals, so every call compares a published number with one of our intervals. The neighbour-aware minus solo gap below the line uses the rule-link rankers, in training and held out.</p>
+    </section>
+
+    <section id="examples" aria-labelledby="h-examples">
+      <h2 id="h-examples">The six questions</h2>
+      <p>Each dataset gives two questions, picked by a fixed rule in the benchmark&#8217;s own order. The first is the first question where the first search leaves an answer passage out of its top five, the answer passages are short and joined by a corpus link or a rule link, and both rankers find every answer passage. The second is the first such question where at least one ranker misses one.</p>
+      <p>On MuSiQue only the first 64 questions are searched, the ones whose full rankings are kept; on 2Wiki and HotpotQA only how many answer passages each ranker kept is stored. Rankings for single questions come from one fit of each ranker, at seed 0.</p>
+      <p>One HotpotQA question, The Newcomers, is stored by the benchmark in lower case and without a question mark. The tour shows it with a capital letter and a question mark, and changes nothing else.</p>
+      <p class="lic">Passage text is from Wikipedia (CC BY-SA 4.0), as packaged in 2WikiMultihopQA, HotpotQA and MuSiQue.</p>
+    </section>
+
+    <section id="left-out" aria-labelledby="h-left">
+      <h2 id="h-left">What the tour leaves out</h2>
+      <ul>
+        <li>Test splits: never read.</li>
+        <li>Answers: the tour shows retrieval only. The answers to the example questions are the benchmark&#8217;s own.</li>
+        <li>The models&#8217; sizes.</li>
+        <li>Numbers filed for one fit only where the rest of their row is a three-seed mean; chapter 4 marks such cells not filed.</li>
+        <li>Corpus links on MuSiQue, whose corpus has none.</li>
+        <li>Warm times in milliseconds: only their ratios are filed.</li>
+        <li>The first search&#8217;s own time.</li>
+        <li>The rankers&#8217; full order for the 2Wiki and HotpotQA questions: only how many answer passages each kept.</li>
+        <li>The inputs that are not stored per passage: the walk visits and the next-hop ratings.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+</main>
+<footer class="foot">
+<a class="next" href="index.html" data-keep><span class="k">Back to the start</span><span class="t">Second Hop <span class="ar" aria-hidden="true">&#8594;</span></span></a>
+<p class="fine">The project&#8217;s numbers come from its own records and never from test questions; published systems&#8217; numbers come from their own papers. <a href="../index.html">Open the explorer</a></p>
+</footer>
+</body>
+</html>

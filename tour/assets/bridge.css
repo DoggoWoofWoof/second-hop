@@ -1,0 +1,8 @@
+/* Added when the tour joined the explorer: the links from the tour back to the explorer.
+   site.css is the tour's own sheet and is left as built, apart from the nav's breakpoint. */
+.nav .n { text-align: center; }
+.fine a { margin-right: 20px; }
+.fine a:last-child { margin-right: 0; }
+.path-alt { margin-top: 6px; color: var(--mist); font-size: .95rem; }
+.path-alt a { display: inline-flex; align-items: center; min-height: 44px; color: var(--chalk); text-underline-offset: 3px; }
+.path-alt a:hover { color: var(--gold); }

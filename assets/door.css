@@ -1,0 +1,40 @@
+/* The front door: one line above the explorer that offers the guided tour (tour/) or the explorer itself. */
+.door {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  margin-bottom: clamp(14px, 1.8vw, 24px);
+  padding: 9px 10px 9px 18px;
+  border: 1px solid #51405e;
+  border-radius: 14px;
+  background: linear-gradient(147deg, #221a30, #191523 76%);
+  box-shadow: 0 12px 32px #08060e47;
+}
+.door-lead { display: flex; align-items: center; gap: 12px; min-width: 0; color: var(--muted); font: 550 .9rem/1.4 var(--body); }
+.door-ways { display: flex; flex-wrap: wrap; gap: 8px; }
+.door-ways a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 16px;
+  border: 1px solid #6c527c;
+  border-radius: 8px;
+  background: #2a2036;
+  color: var(--text);
+  font: 700 .88rem/1.15 var(--heading);
+  text-decoration: none;
+}
+.door-ways a span { color: var(--gold); }
+.door-ways a:hover { border-color: var(--gold); color: var(--gold); }
+.door-ways .door-tour { border-color: var(--gold); background: var(--gold); color: #251925; }
+.door-ways .door-tour span { color: #251925; }
+.door-ways .door-tour:hover { background: #ffe1b6; color: #251925; }
+@media (max-width: 600px) {
+  .door { padding: 12px; }
+  .door-ways { width: 100%; }
+  .door-ways a { flex: 1 1 150px; }
+}

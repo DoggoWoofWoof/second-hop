@@ -13,4 +13,8 @@ The Inputs inspector exports raw and standardized feature values and full-pool s
 
 [Research protocol](https://github.com/DoggoWoofWoof/MLPvsGNN/blob/f30a9e421d30881936ceada05cd792809e1c652a/docs/B1B_MODELS_ON_HIPPORAG2.md) · [Dataset and passage credits](assets/passages/sources.txt)
 
-To run the site locally, serve this directory over HTTP, for example with `python -m http.server 8000`.
+## Guided tour
+
+[Take the guided tour](https://doggowoofwoof.github.io/second-hop/tour/): six short chapters, two to three minutes, from one search to the page it misses, then the two rankers, the links they read, their timings and the published comparison. The tour only replays recorded results; the explorer above is the hands-on workbench on its own saved runs. Each part links to the other, and the tour keeps its own files in [`tour/`](tour/), apart from the explorer's `assets/`.
+
+To run the site locally, serve this directory over HTTP, for example with `python -m http.server 8000`; the tour is then at `/tour/`.
