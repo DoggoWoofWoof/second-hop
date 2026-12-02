@@ -18,24 +18,26 @@
   <link rel="stylesheet" href="assets/pipeline.css?v=2">
   <link rel="stylesheet" href="assets/trained.css?v=1">
   <link rel="stylesheet" href="assets/door.css?v=2">
-  <link rel="stylesheet" href="assets/story.css?v=5">
+  <link rel="stylesheet" href="assets/story.css?v=14">
   <script defer src="assets/examples.js"></script>
   <script defer src="assets/pipeline-data.js"></script>
   <script defer src="assets/retrieval.js?v=4"></script>
   <script defer src="assets/vendor/d3.min.js"></script>
   <script defer src="assets/links.js?v=9"></script>
-  <script defer src="assets/scene.js?v=8"></script>
+  <script defer src="assets/scene.js?v=12"></script>
   <script defer src="assets/simulation.js?v=2"></script>
   <script defer src="assets/pipeline-ui.js?v=3"></script>
   <script defer src="assets/experiments.js?v=4"></script>
   <script defer src="assets/trained-data.js?v=1"></script>
-  <script defer src="assets/trained-ui.js?v=4"></script>
+  <script defer src="assets/trained-ui.js?v=5"></script>
   <script defer src="assets/site-links.js?v=1"></script>
+  <script defer src="assets/sky.js?v=1"></script>
   <script defer src="tour/assets/data.js?v=3"></script>
   <script defer src="assets/app.js?v=12"></script>
-  <script defer src="assets/story.js?v=5"></script>
+  <script defer src="assets/story.js?v=11"></script>
 </head>
 <body id="top">
+  <canvas class="bgsky" id="bgsky" aria-hidden="true"></canvas>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="shell header-inner">
@@ -60,57 +62,35 @@
   <main id="main" class="galaxy story-page" tabindex="-1">
     <section class="hero0" id="start" aria-labelledby="hero0-title">
       <div class="hero0-in">
-        <p class="overline"><span class="signal" aria-hidden="true"></span> Multi-hop retrieval playground</p>
+        <p class="hero0-over"><span class="signal" aria-hidden="true"></span> Multi-hop retrieval playground</p>
         <h1 id="hero0-title">The answer is on a page that never mentions <em>your question.</em></h1>
-        <p class="hero0-sub">Watch a search follow a link to find it. Then the graph is yours.</p>
-        <div class="hero0-story" id="hero-story" aria-hidden="true">
-          <div class="hs-search">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-            <span class="hs-typed" id="hs-typed"></span><i class="hs-caret"></i>
-          </div>
-          <ol class="hs-trace">
-            <li class="hs-chip" id="hs-a"><b id="hs-a-t"></b><small id="hs-a-r"></small></li>
-            <li class="hs-link" id="hs-link"><span id="hs-link-k"></span></li>
-            <li class="hs-chip hs-far" id="hs-b"><b id="hs-b-t"></b><small id="hs-b-r"></small></li>
-            <li class="hs-found" id="hs-found"></li>
-          </ol>
-        </div>
-        <p class="sr-only" id="hero-sr"></p>
+        <p class="hero0-sub">Watch a search follow a link to find it.</p>
         <div class="hero0-ctl">
           <a class="hero0-start" id="hero-start" href="#pipeline">Start the tour <span aria-hidden="true">↓</span></a>
           <a class="hero0-free" id="hero-free" href="#pipeline">Explore it yourself</a>
           <button type="button" class="hero0-replay" id="hero-replay" hidden>Replay</button>
         </div>
       </div>
+      <div class="hero0-field" id="hero-story" aria-hidden="true">
+        <div class="hs-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <span class="hs-typed" id="hs-typed"></span><i class="hs-caret"></i>
+        </div>
+        <canvas class="hero0-canvas" id="hero-canvas"></canvas>
+      </div>
+      <p class="sr-only" id="hero-sr"></p>
       <div class="hero0-pick" aria-label="Pick a question">
-        <p class="hero0-pick-h">Pick a question <span>The whole page follows it.</span></p>
+        <p class="hero0-pick-h">Try another question</p>
         <div class="hero0-cards" id="hero-cards" role="group" aria-label="Questions"></div>
       </div>
     </section>
 
     <div class="story" id="story">
     <section class="galaxy-lab stage" id="pipeline" aria-label="Interactive passage graph" aria-busy="true">
-      <div class="lab-intro">
+      <div class="lab-intro" id="question-pill">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <p class="galaxy-question" id="flow-question"></p>
         <span id="question-tag" class="question-tag" hidden></span>
-        <div class="galaxy-selectors">
-          <label for="flow-dataset-select">Dataset<select id="flow-dataset-select"></select></label>
-          <label for="flow-case">Question<select id="flow-case"></select></label>
-        </div>
-      </div>
-      <div class="lab-route" id="lab-route">
-        <div class="lab-modes" role="group" aria-label="Graph experience">
-          <button type="button" id="trained-tab" aria-pressed="true" aria-controls="trained-panel">Trained run</button>
-          <button type="button" id="explore-tab" aria-pressed="false" aria-controls="inspect">Explore links</button>
-          <button type="button" id="walk-tab" aria-pressed="false" aria-controls="run-panel">Walk lab</button>
-        </div>
-        <nav class="trained-steps" id="trained-steps" aria-label="Trained run steps">
-          <button type="button" data-trained-step="0" aria-current="step"><span>01</span> Corpus</button>
-          <button type="button" data-trained-step="1"><span>02</span> Pool</button>
-          <button type="button" data-trained-step="2"><span>03</span> Inputs</button>
-          <button type="button" data-trained-step="3"><span>04</span> Models</button>
-          <button type="button" data-trained-step="4"><span>05</span> Ranking</button>
-        </nav>
       </div>
       <p id="graph-loading" class="galaxy-loading" role="status">Loading the passage graph…</p>
       <div id="graph-error" class="galaxy-loading" hidden>
@@ -124,12 +104,9 @@
               <p id="graph-scope"></p>
             </div>
             <div class="galaxy-actions">
-              <button type="button" class="ghost-button" id="drawer-toggle" aria-pressed="false" aria-controls="drawer">Details</button>
-              <button type="button" class="ghost-button" id="graph-pause" aria-pressed="false">Pause</button>
               <button type="button" class="galaxy-primary" id="graph-shrink" aria-pressed="false">Shrink pool <span aria-hidden="true">↘</span></button>
             </div>
           </figcaption>
-          <div class="galaxy-families" id="graph-families" role="group" aria-label="Toggle link types"></div>
           <div class="stage-body" id="stage-body">
           <div class="galaxy-field" id="scene-field" tabindex="0" role="group" aria-label="Floating passage graph" aria-describedby="scene-keys">
             <canvas id="pipeline-canvas" aria-hidden="true"></canvas>
@@ -140,7 +117,9 @@
               <div><dt title="Share of possible passage pairs joined by at least one enabled link">Link density</dt><dd id="graph-density">—</dd></div>
             </dl>
             <div class="galaxy-empty" id="graph-empty" hidden>Choose a seed to build a shortlist.</div>
-            <div class="scene-tools" role="group" aria-label="Graph navigation">
+            <div class="scene-tools" role="group" aria-label="Graph controls">
+              <button type="button" class="tool-wide" id="drawer-toggle" aria-pressed="false" aria-controls="drawer">Details</button>
+              <button type="button" class="tool-wide" id="graph-pause" aria-pressed="false">Pause</button>
               <button type="button" id="scene-pan" aria-pressed="false" title="Enable touch dragging">Drag</button>
               <button type="button" id="scene-minus" aria-label="Zoom out">−</button>
               <button type="button" id="scene-plus" aria-label="Zoom in">+</button>
@@ -150,19 +129,43 @@
             <button type="button" class="graph-open-passage" id="graph-open-passage" hidden></button>
           </div>
           <div class="beat-chart" id="beat-chart" hidden></div>
-          <section class="beat-card" id="beat-card" aria-label="Guided tour" hidden>
-            <p class="beat-kicker"><span id="beat-n">01</span><span id="beat-of"> / 07</span> · <span id="beat-name">Follow the thread</span></p>
-            <p class="beat-text" id="beat-text" aria-live="polite"></p>
-            <div class="beat-ctl">
-              <button type="button" class="beat-step" id="beat-prev" aria-label="Previous chapter">←</button>
-              <ol class="beat-dots" id="beat-dots" aria-label="Chapters"></ol>
-              <button type="button" class="beat-step beat-next" id="beat-next">Next <span aria-hidden="true">→</span></button>
-            </div>
-            <button type="button" class="beat-resume" id="beat-resume" hidden>Back to the tour <span aria-hidden="true">↺</span></button>
-            <a class="beat-open" id="beat-open" href="tour/thread.html">Open this chapter in full <span aria-hidden="true">↗</span></a>
-          </section>
+          <div class="stage-foot">
+            <section class="beat-card" id="beat-card" aria-label="Guided tour" hidden>
+              <p class="beat-kicker"><span id="beat-n">01</span><span id="beat-name">Follow the thread</span><span class="beat-pips" id="beat-pips" aria-hidden="true"></span></p>
+              <p class="beat-text" id="beat-text" aria-live="polite"></p>
+              <div class="beat-ctl">
+                <button type="button" class="beat-step" id="beat-prev" aria-label="Back one step">←</button>
+                <button type="button" class="beat-step beat-next" id="beat-next">Next <span aria-hidden="true">→</span></button>
+                <button type="button" class="beat-link" id="beat-again">Replay <span aria-hidden="true">↻</span></button>
+                <a class="beat-open" id="beat-open" href="tour/thread.html">This chapter in full <span aria-hidden="true">↗</span></a>
+              </div>
+              <button type="button" class="beat-resume" id="beat-resume" hidden>Back to the tour <span aria-hidden="true">↺</span></button>
+            </section>
+            <div class="galaxy-families" id="graph-families" role="group" aria-label="Toggle link types"></div>
+          </div>
+          <nav class="rail" id="rail" aria-label="Chapters"><ol id="beat-dots"></ol></nav>
         <aside class="galaxy-inspector" id="drawer" aria-label="Passages and search controls">
-          <button type="button" class="drawer-close" id="drawer-close" aria-label="Close the details">Close <span aria-hidden="true">×</span></button>
+          <div class="drawer-top">
+            <button type="button" class="drawer-close" id="drawer-close" aria-label="Close the details">Close <span aria-hidden="true">×</span></button>
+            <div class="galaxy-selectors">
+              <label for="flow-dataset-select">Dataset<select id="flow-dataset-select"></select></label>
+              <label for="flow-case">Question<select id="flow-case"></select></label>
+            </div>
+            <div class="lab-route" id="lab-route">
+              <div class="lab-modes" role="group" aria-label="Graph experience">
+                <button type="button" id="trained-tab" aria-pressed="true" aria-controls="trained-panel">Trained run</button>
+                <button type="button" id="explore-tab" aria-pressed="false" aria-controls="inspect">Explore links</button>
+                <button type="button" id="walk-tab" aria-pressed="false" aria-controls="run-panel">Walk lab</button>
+              </div>
+              <nav class="trained-steps" id="trained-steps" aria-label="Trained run steps">
+                <button type="button" data-trained-step="0" aria-current="step"><span>01</span> Corpus</button>
+                <button type="button" data-trained-step="1"><span>02</span> Pool</button>
+                <button type="button" data-trained-step="2"><span>03</span> Inputs</button>
+                <button type="button" data-trained-step="3"><span>04</span> Models</button>
+                <button type="button" data-trained-step="4"><span>05</span> Ranking</button>
+              </nav>
+            </div>
+          </div>
           <div class="trained-panel" id="trained-panel" aria-label="Trained run" hidden>
             <header class="trained-head" id="trained-head"></header>
             <div class="trained-content" id="trained-content"></div>

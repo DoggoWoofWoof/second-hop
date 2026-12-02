@@ -1059,12 +1059,12 @@
           const node = data.byId.get(id);
           const via = data.expansion[id];
           return {
-            id, title: label(id), inPool: Boolean(node), seed: data.seedIds.has(id), dense: node?.dense || 0,
+            id, title: label(id), inPool: Boolean(node), seed: data.seedIds.has(id), dense: node?.dense || 0, rank: node?.rank || 0,
             mlp: node ? data.ranks.mlp.positions[node.row] : 0, gnn: node ? data.ranks.gnn.positions[node.row] : 0,
             via: via ? { from: via[0], fromTitle: label(via[0]), kind: parts[via[1]], hop: via[2] } : null,
           };
         }),
-        seedList: data.seeds.map(id => ({ id, title: label(id) })),
+        seedList: data.seeds.map(id => ({ id, title: label(id), rank: data.byId.get(id)?.rank || 0 })),
       };
     }
 
