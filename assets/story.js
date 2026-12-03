@@ -626,6 +626,7 @@
   function kindStats(data) {   // per kind of link: how many passages joined the pool through it, and how many of those are answers
     const parts = kindsOf(data), out = {};
     for (const [key, [, type]] of Object.entries(data.expansion)) {
+      if (data.byId.get(Number(key))?.base) continue;   // a passage the search already held did not join through a link (the hop steps count the same way)
       const kind = parts[type];
       out[kind] ??= { joined: 0, golds: 0 };
       out[kind].joined++;
