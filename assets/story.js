@@ -997,7 +997,9 @@
     const read = (full, ranked) => {
       const rows = golds.map(nd => ({ nd, from: full.positions[nd.row], to: ranked.positions[nd.row] }));
       for (const r of rows) r.d = r.to - r.from;
-      const worst = rows.reduce((a, b) => (b.d > a.d ? b : a));
+      const furthest = list => list.reduce((a, b) => (b.d > a.d ? b : a));
+      const held = rows.filter(r => r.from <= 10);   // the one named is, when it moves at all, an answer the model had found (top ten)
+      const worst = held.length && furthest(held).d >= 3 ? furthest(held) : furthest(rows);
       const best = rows.reduce((a, b) => (b.d < a.d ? b : a));
       return { rows, worst, best, mean: rows.reduce((s, r) => s + r.d, 0) / rows.length, big: Math.max(worst.d, -best.d), top5: rows.filter(r => r.to <= 5).length };
     };
@@ -1879,7 +1881,7 @@
   const cards = by("hero-cards");
   window.SECOND_HOP_TRAINED_DATA.index().then(index => {
     // the questions with several answers lead: they are where a link is needed and where the rankers have most to do
-    const lead = ["yglesias-cast", "ashby-films"];
+    const lead = ["comedy-ven-mi-corazon", "yglesias-cast", "ashby-films"];
     const order = item => (lead.includes(item.id) ? lead.indexOf(item.id) : 10 - Math.min(9, item.golds ?? 0));
     for (const item of [...index].sort((a, b) => order(a) - order(b))) {
       const button = h("button", "hero0-card");
@@ -1890,10 +1892,33 @@
       button.addEventListener("click", () => { stage.openCase(item.id); });
       cards.append(button);
     }
+    // the first eight show; the rest sit behind one pill, so twelve questions do not push the picker off the first screen
+    const SHOWN = 8, rest = [...cards.children].slice(SHOWN);
+    if (rest.length > 1) {
+      rest.forEach(button => { button.hidden = true; });
+      const more = h("button", "hero0-card hero0-more", "+ " + rest.length + " more");
+      more.type = "button";
+      more.setAttribute("aria-expanded", "false");
+      more.addEventListener("click", () => moreCards(more.getAttribute("aria-expanded") !== "true"));
+      cards.append(more);
+    }
+    function moreCards(open) {
+      const more = cards.querySelector(".hero0-more");
+      if (!more) return;
+      rest.forEach(button => { button.hidden = !open; });
+      more.setAttribute("aria-expanded", String(open));
+      more.textContent = open ? "fewer" : "+ " + rest.length + " more";
+    }
+    cards.moreCards = moreCards;
     markCards();
   }).catch(() => {});
   function markCards() {
-    for (const button of cards.children) button.setAttribute("aria-pressed", String(facts?.id === button.dataset.id));
+    for (const button of cards.children) {
+      if (!button.dataset.id) continue;
+      const on = facts?.id === button.dataset.id;
+      button.setAttribute("aria-pressed", String(on));
+      if (on && button.hidden) cards.moreCards?.(true);   // the question in play is never tucked away
+    }
   }
 
   // ====================================================================================================================
@@ -1944,6 +1969,7 @@
     setTimeout(() => { locked = false; onScroll(); }, motion.matches ? 60 : 1100);
   }
   function stepBy(d) {
+    if (curC < 0) return;   // still on the landing: the step buttons are hidden there
     let c = curC, s = curS + d;
     if (s < 0) { c--; s = c >= 0 ? count(c) - 1 : 0; }
     else if (s >= count(c)) { c++; s = 0; }

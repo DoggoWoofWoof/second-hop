@@ -106,6 +106,9 @@ button.hero0-free { background: none; cursor: pointer; }
 .hero0-card:hover { border-color: #ffffff5c; background: #ffffff14; }
 .hero0-card[aria-pressed="true"] { border-color: var(--gold); background: #ffce8d1f; }
 .hero0-card[aria-pressed="true"] small { color: var(--gold); }
+.hero0-card[hidden] { display: none; }
+.hero0-more { color: var(--dim); font: 600 .78rem/1.2 var(--mono); letter-spacing: .04em; }
+.hero0-more[aria-expanded="true"] { color: var(--text); }
 
 /* ---------- the stage: the whole window, pinned while the chapters scroll */
 .story { position: relative; --step-unit: 46svh; --base: 36svh; }

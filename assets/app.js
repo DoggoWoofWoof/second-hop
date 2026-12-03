@@ -166,7 +166,7 @@
     try {
       trainedIndex ??= await window.SECOND_HOP_TRAINED_DATA.index();
       if (sequence !== loadSequence) return;
-      trainedCase = trainedIndex.find(item => item.id === id) ?? trainedIndex.find(item => item.id === "yglesias-cast") ?? trainedIndex[0];
+      trainedCase = trainedIndex.find(item => item.id === id) ?? trainedIndex.find(item => item.id === "comedy-ven-mi-corazon") ?? trainedIndex[0];
       fillChoices(trainedIndex, trainedCase);
       const badge = byId("question-tag");
       badge.hidden = false;
@@ -696,7 +696,7 @@
   syncPause();
   const initialStep = ["run-corpus", "run-pool", "run-inputs", "run-models", "run-ranking"].indexOf(archiveRequested);
   const startMode = steps.includes(archiveRequested) ? "walk" : ["links", "shortlist"].includes(archiveRequested) ? "explore" : "trained";
-  switchMode(startMode, params.get("case") ?? params.get("q") ?? (startMode === "trained" ? "yglesias-cast" : initial.id),
+  switchMode(startMode, params.get("case") ?? params.get("q") ?? (startMode === "trained" ? "comedy-ven-mi-corazon" : initial.id),
     startMode === "walk" ? archiveRequested : Math.max(initialStep, 0), false).then(() => {
     if (archivePanes.some(pane => pane.id === archiveRequested)) openArchive(archiveRequested);
   });
