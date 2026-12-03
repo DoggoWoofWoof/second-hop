@@ -235,11 +235,13 @@
       return;
     }
     const NAME = '500 11px Inter, system-ui, sans-serif';
-    const nameW = Math.round(m.w * .46), tx = x + nameW + 18, tw = m.w - nameW - 18 - 50, mid = tx + tw / 2;
+    const tagged = item.rows.some(row => row.tag);   // a small reader name (MLP / GNN) at the end of the name column
+    const nameW = Math.round(m.w * (tagged ? .5 : .46)), tx = x + nameW + 18, tw = m.w - nameW - 18 - 50, mid = tx + tw / 2;
     item.rows.forEach((row, i) => {
       const yy = y + 44 + i * 21, dim = item.hl != null && item.hl !== i ? .38 : 1;
       ctx.globalAlpha = alpha * dim;
-      ctx.font = NAME; ctx.fillStyle = item.hl === i ? TEXT : MUTED; ctx.fillText(clip(ctx, row.name, nameW + 2, NAME), x + 11, yy + 11);
+      ctx.font = NAME; ctx.fillStyle = item.hl === i ? TEXT : MUTED; ctx.fillText(clip(ctx, row.name, nameW + 2 - (tagged ? 24 : 0), NAME), x + 11, yy + 11);
+      if (row.tag) { ctx.font = MONO; ctx.fillStyle = MUTED; ctx.textAlign = "right"; ctx.fillText(row.tag, tx - 6, yy + 11); ctx.textAlign = "left"; }
       ctx.fillStyle = "#ffffff1c"; ctx.fillRect(tx, yy + 4, tw + 6, 6);
       const grow = easeOut(clamp((age - .15 - i * .1) / .55, 0, 1));
       if (row.frac != null) {   // a size: grows from the left
@@ -999,27 +1001,35 @@
       const best = rows.reduce((a, b) => (b.d < a.d ? b : a));
       return { rows, worst, best, mean: rows.reduce((s, r) => s + r.d, 0) / rows.length, big: Math.max(worst.d, -best.d), top5: rows.filter(r => r.to <= 5).length };
     };
-    return { gnn: read(data.ranks.gnn, cut[1]), mlp: read(data.ranks.mlp ?? data.ranks.gnn, cut[0]) };
+    // both readers are tested; the one this input matters more to leads (ties go to the GNN, the final reader)
+    const w = { gnn: read(data.ranks.gnn, cut[1]), mlp: read(data.ranks.mlp ?? data.ranks.gnn, cut[0]) };
+    w.lead = w.mlp.big > w.gnn.big ? "mlp" : "gnn";
+    w.other = w.lead === "mlp" ? "gnn" : "mlp";
+    w.at = w.lead === "mlp" ? 0 : 1;   // its place in the recorded pair [MLP, GNN]
+    return w;
   }
-  function withoutText(name, w) {   // one sentence: what hiding this input does to the answers, named
-    const g = w.gnn;
+  const MODEL = { gnn: "GNN", mlp: "MLP" };
+  const peak = w => w[w.lead];
+  const shift = r => (r.from === r.to ? "holds at " + place(r.from) : place(r.from) + " → " + place(r.to));
+  function withoutText(name, w) {   // one sentence: what hiding this input does to the answers, named, in the reader it hits hardest
+    const g = peak(w), o = w[w.other], who = MODEL[w.lead];
     if (g.worst.d >= 3) {
       const also = g.rows.filter(r => r !== g.worst && r.d >= 3).length;
-      const mlp = w.mlp.rows.find(r => r.nd.id === g.worst.nd.id);
-      return "Without **" + name + "**, **" + esc(g.worst.nd.title) + "** falls from **" + place(g.worst.from) + "** to **" + place(g.worst.to) + "**" +
+      const twin = o.rows.find(r => r.nd.id === g.worst.nd.id);
+      return "Without **" + name + "**, **" + esc(g.worst.nd.title) + "** falls from **" + place(g.worst.from) + "** to **" + place(g.worst.to) + "** in the " + who +
         (also ? ", and " + plural(also, "other answer") + (also === 1 ? " falls" : " fall") + " too" : "") +
-        (mlp && mlp.d >= 3 ? " (MLP: " + place(mlp.from) + " → " + place(mlp.to) + ")" : "") + ".";
+        (twin ? " (" + MODEL[w.other] + ": " + shift(twin) + ")" : "") + ".";
     }
-    if (g.best.d <= -3) return "Without **" + name + "** no answer falls, and **" + esc(g.best.nd.title) + "** even climbs from " + place(g.best.from) + " to " + place(g.best.to) + ": here that input pulled the other way.";
-    return g.big === 0 ? "Without **" + name + "** no answer moves at all: the other inputs say the same thing, so it is covered here."
-      : "Without **" + name + "** no answer moves more than " + plural(g.big, "place") + ": the other inputs cover for it here.";
+    if (g.best.d <= -3) return "Without **" + name + "** no answer falls far in the " + who + ", and **" + esc(g.best.nd.title) + "** even climbs from " + place(g.best.from) + " to " + place(g.best.to) + ": here that input pulled the other way.";
+    return g.big === 0 ? "Without **" + name + "** no answer moves at all, in the MLP or the GNN: the other inputs say the same thing, so it is covered here."
+      : "Without **" + name + "** no answer moves more than " + plural(g.big, "place") + " in the MLP or the GNN: the other inputs cover for it here.";
   }
   const moveText = g => (g.worst.d >= -g.best.d ? (g.worst.d >= 3 ? "▼ " + g.worst.d : g.big ? "±" + g.big : "same") : g.best.d <= -3 ? "▲ " + -g.best.d : "±" + g.big);
   function worstRing(w, name) {   // the answer that falls furthest, named on the graph
-    const g = w.gnn;
+    const g = peak(w);
     ann.items = ann.items.filter(item => item.tag !== "worst");
     if (g.worst.d < 3) return;
-    put({ type: "ring", tag: "worst", id: g.worst.nd.id, color: VIOLET, r: 15, pulse: false, label: g.worst.nd.title, sub: place(g.worst.from) + " → " + place(g.worst.to) + " without " + name.toLowerCase(), delay: 250 });
+    put({ type: "ring", tag: "worst", id: g.worst.nd.id, color: VIOLET, r: 15, pulse: false, label: g.worst.nd.title, sub: place(g.worst.from) + " → " + place(g.worst.to) + " without " + name.toLowerCase() + " (" + MODEL[w.lead] + ")", delay: 250 });
   }
   // the end of a feature group: hide each of its inputs in turn and say what the answers lose
   function groupLoss(data, ins, k, keys) {
@@ -1028,13 +1038,13 @@
     if (!tests.length) return;
     annClear(); scene.flash(null); lit(null);
     closeUp(golds.map(n => n.id), .92, { x: 92, y: 50 }, { w: CARD_W, h: 40 + tests.length * 21 });   // the answers, wherever they sit
-    const top = tests.reduce((a, b) => (b.w.gnn.big > a.w.gnn.big ? b : a));
-    const max = Math.max(1, ...tests.map(t => t.w.gnn.big));
-    const anchor = top.w.gnn.worst.d >= 3 ? top.w.gnn.worst.nd : golds[0];
+    const top = tests.reduce((a, b) => (peak(b.w).big > peak(a.w).big ? b : a));
+    const max = Math.max(1, ...tests.map(t => peak(t.w).big));
+    const anchor = peak(top.w).worst.d >= 3 ? peak(top.w).worst.nd : golds[0];
     put({ type: "card", id: anchor.id, noLeader: true, title: "Without this group", sub: "biggest move of any answer", color: GOLD, dur: 900, delay: 100,
-      rows: tests.map(t => ({ name: t.name, frac: t.w.gnn.big / max, neg: t.w.gnn.worst.d < -t.w.gnn.best.d, text: moveText(t.w.gnn) })) });
+      rows: tests.map(t => ({ name: t.name, frac: peak(t.w).big / max, neg: peak(t.w).worst.d < -peak(t.w).best.d, text: moveText(peak(t.w)), tag: peak(t.w).big ? MODEL[t.w.lead] : null })) });
     worstRing(top.w, top.name);
-    if (top.w.gnn.big < 3) say("Hide any of **" + tests.map(t => t.name).join("**, **") + "**, one at a time, and no answer moves more than " + plural(top.w.gnn.big, "place") + ": the other inputs cover for them in this question.");
+    if (peak(top.w).big < 3) say("Hide any of **" + tests.map(t => t.name).join("**, **") + "**, one at a time, and no answer moves more than " + plural(peak(top.w).big, "place") + " in the MLP or the GNN: the other inputs cover for them in this question.");
     else say(withoutText(top.name, top.w) + (tests.length > 1 ? " That is the biggest effect of this group’s " + tests.length + " inputs." : ""));
   }
 
@@ -1073,7 +1083,7 @@
     const mine = token;
     const golds = goldNodes(data).sort((a, b) => data.ranks.gnn.positions[a.row] - data.ranks.gnn.positions[b.row]);
     const cap = by("scene-field").offsetWidth < 640 ? 5 : 10;
-    say("The model is always given every input. To see what each is worth, hide one at a time, let the same checkpoint rerank the same pool, and watch the answers. Recorded tests: nothing is retrained.");
+    say("The model is always given every input. To see what each is worth, hide one at a time, let the same checkpoint rerank the same pool, and watch the answers. Both readers are tested, the MLP and the GNN; each row names the one it moves more. Recorded tests: nothing is retrained.");
     closeUp(golds.map(n => n.id), .92, { x: 92, y: 50 }, { w: CARD_W, h: 40 + cap * 21 });
     T.details().then(ins => { if (mine === token) worth(ins); }).catch(() => { if (mine === token) say("The input breakdown could not be loaded."); });
 
@@ -1085,23 +1095,25 @@
       });
     }
     function worth(ins) {
-      const full = { top5: golds.filter(n => data.ranks.gnn.positions[n.row] <= 5).length, mean: golds.reduce((s, n) => s + data.ranks.gnn.positions[n.row], 0) / Math.max(1, golds.length) };
+      const rankOf = m => data.ranks[m] ?? data.ranks.gnn;
+      const topOf = m => golds.filter(n => rankOf(m).positions[n.row] <= 5).length;
+      const full = { top5: topOf("gnn") };
       // the inputs that move the answers most, then shown in the order of the four groups so each kind of input is met in turn
       const items = Object.keys(ins.blocks).filter(key => ins.ablations?.[key]).map(key => ({ key, name: T.blocks[key][0], group: groupOf(key), w: withoutInput(data, ins, golds, key) }))
-        .filter(it => it.w).sort((a, b) => b.w.gnn.mean - a.w.gnn.mean).slice(0, cap).sort((a, b) => a.group - b.group || b.w.gnn.mean - a.w.gnn.mean);
+        .filter(it => it.w).sort((a, b) => peak(b.w).mean - peak(a.w).mean).slice(0, cap).sort((a, b) => a.group - b.group || peak(b.w).mean - peak(a.w).mean);
       if (!items.length || !golds.length) { say("This run records no removal tests."); return; }
-      const max = Math.max(1e-9, ...items.map(it => Math.abs(it.w.gnn.mean)));
-      const card = put({ type: "card", id: golds[0].id, noLeader: true, title: "Without one input", sub: "answers’ average rank, now " + fix(full.mean, 1), hl: null, color: GOLD, dur: 1500, delay: 250,
-        rows: items.map(it => ({ name: it.name, frac: Math.abs(it.w.gnn.mean) / max, neg: it.w.gnn.mean < 0, text: sgn(it.w.gnn.mean, 1) })) });
+      const max = Math.max(1e-9, ...items.map(it => Math.abs(peak(it.w).mean)));
+      const card = put({ type: "card", id: golds[0].id, noLeader: true, title: "Without one input", sub: "change in the answers’ average rank", hl: null, color: GOLD, dur: 1500, delay: 250,
+        rows: items.map(it => ({ name: it.name, frac: Math.abs(peak(it.w).mean) / max, neg: peak(it.w).mean < 0, text: sgn(peak(it.w).mean, 1), tag: MODEL[it.w.lead] })) });
       found(full.top5, "GNN top five, every input");
       badges(data.ranks.gnn);
       let at = 2600;
-      const times = items.map(it => { const t = at; at += it.w.gnn.big < 3 ? 1500 : 2800; return t; });
+      const times = items.map(it => { const t = at; at += peak(it.w).big < 3 ? 1500 : 2800; return t; });
       items.forEach((it, i) => later(times[i], () => {
         card.hl = i;
-        badges(ins.ablations[it.key][1]);
+        badges(ins.ablations[it.key][it.w.at]);
         worstRing(it.w, it.name);
-        found(it.w.gnn.top5, "without " + it.name.toLowerCase());
+        found(peak(it.w).top5, MODEL[it.w.lead] + " top five, without " + it.name.toLowerCase() + " (every input: " + topOf(it.w.lead) + ")");
         say("**" + GROUPS[it.group][0] + ".** " + withoutText(it.name, it.w));
         scene.setOverlay(paint);
       }));
@@ -1109,9 +1121,9 @@
         card.hl = null;
         badges(data.ranks.gnn);
         found(full.top5, "GNN top five, every input");
-        const top = items.reduce((a, b) => (b.w.gnn.worst.d > a.w.gnn.worst.d ? b : a));
-        const quiet = items.filter(it => it.w.gnn.big < 3).length;
-        say(top.w.gnn.worst.d >= 3
+        const top = items.reduce((a, b) => (peak(b.w).worst.d > peak(a.w).worst.d ? b : a));
+        const quiet = items.filter(it => peak(it.w).big < 3).length;
+        say(peak(top.w).worst.d >= 3
           ? withoutText(top.name, top.w) + " That is the hardest hit" + (quiet ? "; " + plural(quiet, "input") + (quiet === 1 ? " is" : " are") + " covered by the others in this question" : "") + ". Recorded, not retrained."
           : "In this question every input is covered by the others: hide any one and no answer moves more than a couple of places. Recorded, not retrained.");
         scene.setOverlay(paint);
