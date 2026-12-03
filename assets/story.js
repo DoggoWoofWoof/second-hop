@@ -169,19 +169,37 @@
     ctx.arcTo(x, y + hh, x, y, r); ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
   }
+  // Text is measured once per (text, width, font) and remembered: the overlay repaints every frame while anything moves, and
+  // clipping a long title measures it again and again (the font loading late clears the memory).
+  const clipMemo = new Map(), sizeMemo = new Map();
+  document.fonts?.ready.then(() => { clipMemo.clear(); sizeMemo.clear(); });
   function clip(ctx, text, max, font = UI) {
+    const key = font + "|" + max + "|" + text;
+    const hit = clipMemo.get(key);
+    if (hit !== undefined) return hit;
     ctx.font = font;
-    if (ctx.measureText(text).width <= max) return text;
-    while (text.length > 4 && ctx.measureText(text + "…").width > max) text = text.slice(0, -1);
-    return text + "…";
+    let out = text;
+    if (ctx.measureText(text).width > max) {
+      while (out.length > 4 && ctx.measureText(out + "…").width > max) out = out.slice(0, -1);
+      out += "…";
+    }
+    if (clipMemo.size > 600) clipMemo.clear();
+    clipMemo.set(key, out);
+    return out;
   }
   function size(ctx, text, sub) {
-    text = clip(ctx, text, 250);
+    const key = text + "\u0001" + (sub ?? "");
+    const hit = sizeMemo.get(key);
+    if (hit) return hit;
+    const shown = clip(ctx, text, 250);
     ctx.font = UI;
-    const a = ctx.measureText(text).width;
+    const a = ctx.measureText(shown).width;
     let b = 0;
     if (sub) { ctx.font = MONO; b = ctx.measureText(sub).width; }
-    return { text, sub, w: Math.ceil(Math.max(a, b)) + 22, h: sub ? 40 : 27 };
+    const m = { text: shown, sub, w: Math.ceil(Math.max(a, b)) + 22, h: sub ? 40 : 27 };
+    if (sizeMemo.size > 400) sizeMemo.clear();
+    sizeMemo.set(key, m);
+    return m;
   }
   function pill(ctx, x, y, m, color, alpha = 1) {
     rr(ctx, x, y, m.w, m.h, 9);
@@ -966,6 +984,60 @@
     say("**" + name + ".** " + words);
   }
 
+  // ---------- "without this input", read per answer from the recorded removal tests: the same checkpoint on the same pool with one
+  // input block hidden, nothing retrained. The model is always given every input; the test only asks what each one is worth.
+  const groupOf = key => GROUPS.findIndex(g => g[1].includes(key));
+  const place = p => "#" + num(p);
+  const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
+  function withoutInput(data, ins, golds, key) {
+    const cut = ins.ablations?.[key];
+    if (!cut || !golds.length) return null;
+    const read = (full, ranked) => {
+      const rows = golds.map(nd => ({ nd, from: full.positions[nd.row], to: ranked.positions[nd.row] }));
+      for (const r of rows) r.d = r.to - r.from;
+      const worst = rows.reduce((a, b) => (b.d > a.d ? b : a));
+      const best = rows.reduce((a, b) => (b.d < a.d ? b : a));
+      return { rows, worst, best, mean: rows.reduce((s, r) => s + r.d, 0) / rows.length, big: Math.max(worst.d, -best.d), top5: rows.filter(r => r.to <= 5).length };
+    };
+    return { gnn: read(data.ranks.gnn, cut[1]), mlp: read(data.ranks.mlp ?? data.ranks.gnn, cut[0]) };
+  }
+  function withoutText(name, w) {   // one sentence: what hiding this input does to the answers, named
+    const g = w.gnn;
+    if (g.worst.d >= 3) {
+      const also = g.rows.filter(r => r !== g.worst && r.d >= 3).length;
+      const mlp = w.mlp.rows.find(r => r.nd.id === g.worst.nd.id);
+      return "Without **" + name + "**, **" + esc(g.worst.nd.title) + "** falls from **" + place(g.worst.from) + "** to **" + place(g.worst.to) + "**" +
+        (also ? ", and " + plural(also, "other answer") + (also === 1 ? " falls" : " fall") + " too" : "") +
+        (mlp && mlp.d >= 3 ? " (MLP: " + place(mlp.from) + " → " + place(mlp.to) + ")" : "") + ".";
+    }
+    if (g.best.d <= -3) return "Without **" + name + "** no answer falls, and **" + esc(g.best.nd.title) + "** even climbs from " + place(g.best.from) + " to " + place(g.best.to) + ": here that input pulled the other way.";
+    return g.big === 0 ? "Without **" + name + "** no answer moves at all: the other inputs say the same thing, so it is covered here."
+      : "Without **" + name + "** no answer moves more than " + plural(g.big, "place") + ": the other inputs cover for it here.";
+  }
+  const moveText = g => (g.worst.d >= -g.best.d ? (g.worst.d >= 3 ? "▼ " + g.worst.d : g.big ? "±" + g.big : "same") : g.best.d <= -3 ? "▲ " + -g.best.d : "±" + g.big);
+  function worstRing(w, name) {   // the answer that falls furthest, named on the graph
+    const g = w.gnn;
+    ann.items = ann.items.filter(item => item.tag !== "worst");
+    if (g.worst.d < 3) return;
+    put({ type: "ring", tag: "worst", id: g.worst.nd.id, color: VIOLET, r: 15, pulse: false, label: g.worst.nd.title, sub: place(g.worst.from) + " → " + place(g.worst.to) + " without " + name.toLowerCase(), delay: 250 });
+  }
+  // the end of a feature group: hide each of its inputs in turn and say what the answers lose
+  function groupLoss(data, ins, k, keys) {
+    const golds = goldNodes(data);
+    const tests = keys.map(key => ({ key, name: T.blocks[key][0], w: withoutInput(data, ins, golds, key) })).filter(t => t.w);
+    if (!tests.length) return;
+    annClear(); scene.flash(null); lit(null);
+    closeUp(golds.map(n => n.id), .92, { x: 92, y: 50 }, { w: CARD_W, h: 40 + tests.length * 21 });   // the answers, wherever they sit
+    const top = tests.reduce((a, b) => (b.w.gnn.big > a.w.gnn.big ? b : a));
+    const max = Math.max(1, ...tests.map(t => t.w.gnn.big));
+    const anchor = top.w.gnn.worst.d >= 3 ? top.w.gnn.worst.nd : golds[0];
+    put({ type: "card", id: anchor.id, noLeader: true, title: "Without this group", sub: "biggest move of any answer", color: GOLD, dur: 900, delay: 100,
+      rows: tests.map(t => ({ name: t.name, frac: t.w.gnn.big / max, neg: t.w.gnn.worst.d < -t.w.gnn.best.d, text: moveText(t.w.gnn) })) });
+    worstRing(top.w, top.name);
+    if (top.w.gnn.big < 3) say("Hide any of **" + tests.map(t => t.name).join("**, **") + "**, one at a time, and no answer moves more than " + plural(top.w.gnn.big, "place") + ": the other inputs cover for them in this question.");
+    else say(withoutText(top.name, top.w) + (tests.length > 1 ? " That is the biggest effect of this group’s " + tests.length + " inputs." : ""));
+  }
+
   function featuresStep(f, k) {
     if (k === 4) { worthStep(f); return; }
     view("graph");
@@ -973,7 +1045,7 @@
     const { data } = R();
     const mine = token;
     const cand = pickCandidate(f, data);
-    say(GROUPS[k][2]);
+    say((k === 0 ? "The model is always given every input, in four groups; afterwards each is hidden once to see what it buys. " : "") + GROUPS[k][2]);
     if (!cand) return;
     T.select(cand.id, {});
     const chain = chainOf(data, cand.id);
@@ -988,6 +1060,7 @@
       const keys = GROUPS[k][1].filter(key => ins.blocks[key]);
       if (!keys.length) { say("This run records no inputs of this kind."); return; }
       keys.forEach((key, i) => later(120 + i * 4200, () => blockVisual(f, data, ins, cand, chain, key)));
+      later(120 + keys.length * 4200, () => groupLoss(data, ins, k, keys));
     }).catch(() => { if (mine === token) say("The input breakdown could not be loaded."); });
   }
 
@@ -1000,46 +1073,47 @@
     const mine = token;
     const golds = goldNodes(data).sort((a, b) => data.ranks.gnn.positions[a.row] - data.ranks.gnn.positions[b.row]);
     const cap = by("scene-field").offsetWidth < 640 ? 5 : 10;
-    say("Which inputs carry the ranking? Take one away, let the same checkpoint rerank the same pool, and watch where the answers land.");
+    say("The model is always given every input. To see what each is worth, hide one at a time, let the same checkpoint rerank the same pool, and watch the answers. Recorded tests: nothing is retrained.");
     closeUp(golds.map(n => n.id), .92, { x: 92, y: 50 }, { w: CARD_W, h: 40 + cap * 21 });
     T.details().then(ins => { if (mine === token) worth(ins); }).catch(() => { if (mine === token) say("The input breakdown could not be loaded."); });
 
     function badges(ranks) {   // every answer wears its rank under the removal test
-      ann.items = ann.items.filter(item => item.type !== "num");
+      ann.items = ann.items.filter(item => item.type !== "num" && item.tag !== "worst");
       golds.slice(0, 8).forEach((nd, i) => {
         const p = ranks.positions[nd.row];
         put({ type: "num", id: nd.id, n: p > 99 ? "99+" : p, color: p <= 5 ? GOLD : MUTED, ring: p <= 5, delay: i * 50, dur: 450 });
       });
     }
     function worth(ins) {
-      const g = golds.length;
-      const readout = ranked => ({ top5: golds.filter(n => ranked.positions[n.row] <= 5).length, mean: golds.reduce((s, n) => s + ranked.positions[n.row], 0) / Math.max(1, g) });
-      const full = readout(data.ranks.gnn);
-      const items = Object.keys(ins.blocks).filter(key => ins.ablations[key]).map(key => {
-        const s = readout(ins.ablations[key][1]);
-        return { key, ...s, loss: s.mean - full.mean };
-      }).sort((a, b) => b.loss - a.loss).slice(0, cap);
+      const full = { top5: golds.filter(n => data.ranks.gnn.positions[n.row] <= 5).length, mean: golds.reduce((s, n) => s + data.ranks.gnn.positions[n.row], 0) / Math.max(1, golds.length) };
+      // the inputs that move the answers most, then shown in the order of the four groups so each kind of input is met in turn
+      const items = Object.keys(ins.blocks).filter(key => ins.ablations?.[key]).map(key => ({ key, name: T.blocks[key][0], group: groupOf(key), w: withoutInput(data, ins, golds, key) }))
+        .filter(it => it.w).sort((a, b) => b.w.gnn.mean - a.w.gnn.mean).slice(0, cap).sort((a, b) => a.group - b.group || b.w.gnn.mean - a.w.gnn.mean);
       if (!items.length || !golds.length) { say("This run records no removal tests."); return; }
-      const max = Math.max(1e-9, ...items.map(it => Math.abs(it.loss)));
-      const card = put({ type: "card", id: golds[0].id, noLeader: true, title: "Without one input", sub: "average answer rank, now " + fix(full.mean, 1), hl: null, color: GOLD, dur: 1500, delay: 250,
-        rows: items.map(it => ({ name: T.blocks[it.key][0], frac: Math.abs(it.loss) / max, neg: it.loss < 0, text: sgn(it.loss, 1) })) });
+      const max = Math.max(1e-9, ...items.map(it => Math.abs(it.w.gnn.mean)));
+      const card = put({ type: "card", id: golds[0].id, noLeader: true, title: "Without one input", sub: "answers’ average rank, now " + fix(full.mean, 1), hl: null, color: GOLD, dur: 1500, delay: 250,
+        rows: items.map(it => ({ name: it.name, frac: Math.abs(it.w.gnn.mean) / max, neg: it.w.gnn.mean < 0, text: sgn(it.w.gnn.mean, 1) })) });
       found(full.top5, "GNN top five, every input");
       badges(data.ranks.gnn);
-      let at = 1900;
-      const times = items.map(it => { const t = at; at += Math.abs(it.loss) < .05 ? 900 : 1900; return t; });
+      let at = 2600;
+      const times = items.map(it => { const t = at; at += it.w.gnn.big < 3 ? 1500 : 2800; return t; });
       items.forEach((it, i) => later(times[i], () => {
         card.hl = i;
         badges(ins.ablations[it.key][1]);
-        found(it.top5, "without " + T.blocks[it.key][0].toLowerCase());
-        say("Without **" + T.blocks[it.key][0] + "** the answers’ average rank goes from **" + fix(full.mean, 1) + "** to **" + fix(it.mean, 1) + "** (top five: " + it.top5 + " of " + g + ").");
+        worstRing(it.w, it.name);
+        found(it.w.gnn.top5, "without " + it.name.toLowerCase());
+        say("**" + GROUPS[it.group][0] + ".** " + withoutText(it.name, it.w));
         scene.setOverlay(paint);
       }));
       later(at, () => {
         card.hl = null;
         badges(data.ranks.gnn);
         found(full.top5, "GNN top five, every input");
-        const top = items[0];
-        say("**" + T.blocks[top.key][0] + "** carries the most here: without it the answers’ average rank slips from **" + fix(full.mean, 1) + "** to **" + fix(top.mean, 1) + "**. Recorded, not retrained.");
+        const top = items.reduce((a, b) => (b.w.gnn.worst.d > a.w.gnn.worst.d ? b : a));
+        const quiet = items.filter(it => it.w.gnn.big < 3).length;
+        say(top.w.gnn.worst.d >= 3
+          ? withoutText(top.name, top.w) + " That is the hardest hit" + (quiet ? "; " + plural(quiet, "input") + (quiet === 1 ? " is" : " are") + " covered by the others in this question" : "") + ". Recorded, not retrained."
+          : "In this question every input is covered by the others: hide any one and no answer moves more than a couple of places. Recorded, not retrained.");
         scene.setOverlay(paint);
       });
     }
@@ -1644,7 +1718,7 @@
 
   // ====================================================================================================================
   // the landing (chapter 0): the question types itself, a search lights stars, one link reaches the far one
-  const hero = { cv: by("hero-canvas"), field: by("hero-story"), typed: by("hs-typed"), replay: by("hero-replay"), clock: 0, playing: false, last: 0, geo: null, W: 0, H: 0, f: null, on: true, raf: 0, shown: -1 };
+  const hero = { cv: by("hero-canvas"), field: by("hero-story"), typed: by("hs-typed"), replay: by("hero-replay"), clock: 0, playing: false, last: 0, stamp: 0, geo: null, W: 0, H: 0, f: null, on: true, raf: 0, shown: -1 };
   hero.ctx = hero.cv.getContext("2d");
   const TL = { type: [.35, 2.6], scan: [2.8, 3.9], far: [4.1, 4.8], thread: [5.0, 6.4], climb: [6.5, 8.0], ping: [7.95, 9.0], found: [8.4, 9.1] };
   const END = 9.6;
@@ -1744,6 +1818,8 @@
   function heroFrame(now) {
     hero.raf = 0;
     if (!hero.on || document.visibilityState === "hidden") return;
+    if (!hero.playing && now - hero.stamp < 66) { if (!motion.matches) heroKick(); return; }   // after the story the stars only twinkle: 15 a second is plenty
+    hero.stamp = now;
     const dt = hero.last ? Math.min(.1, (now - hero.last) / 1000) : 0;
     hero.last = now;
     if (hero.playing) {
@@ -1865,7 +1941,30 @@
   }
   by("beat-prev").addEventListener("click", () => stepBy(-1));
   by("beat-next").addEventListener("click", () => stepBy(1));
-  by("beat-again").addEventListener("click", () => { if (curC >= 0) enter(curC, curS, true); });
+  // Replay a step: put the stage back the way the visitor found it on arrival (the end of the step before), then take the step
+  // again, which is the very move scrolling makes. Re-running a step on top of its own result is what used to look broken: the
+  // pool's first step found the pool already built, the second step found its hop waves already drawn.
+  function replayStep() {
+    if (curC < 0 || free) return;
+    const c = curC, s = curS;
+    if (s > 0) enter(c, s - 1, true);
+    else if (c > 0) enter(c - 1, count(c - 1) - 1, true);
+    else { enter(c, s, true); return; }   // the first step of the first chapter arrives from the landing, which has no stage state
+    enter(c, s);
+  }
+  // Replay the tour: back to the landing in one jump (walking up through eleven chapters would redraw each), the landing's
+  // search story plays again, and the first chapter starts clean when the visitor presses Start.
+  function replayTour() {
+    if (!hero.f) return;
+    token++; clearTimers();
+    locked = true; hold = null;
+    scrollTo({ top: 0, behavior: "auto" });
+    curC = -1; curS = 0; engaged = false;
+    heroRun(hero.f);
+    setTimeout(() => { locked = false; onScroll(); }, 80);
+  }
+  by("beat-again").addEventListener("click", () => { if (curC === BEATS.length - 1) replayTour(); else replayStep(); });
+  by("end-replay").addEventListener("click", replayTour);
   by("hero-start").addEventListener("click", event => { event.preventDefault(); goto(0, 0); });
   by("hero-free").addEventListener("click", event => { event.preventDefault(); goto(BEATS.length - 1, 0); });
   by("end-back").addEventListener("click", event => { event.preventDefault(); goto(BEATS.length - 1, 0); });
@@ -1890,6 +1989,9 @@
     const open = by("beat-open");
     open.href = "tour/" + beat.page + ".html" + tourSlug();
     open.firstChild.textContent = curC === BEATS.length - 1 ? "About the numbers " : "This chapter in full ";
+    const again = by("beat-again");
+    again.firstChild.textContent = curC === BEATS.length - 1 ? "Replay the tour " : "Replay ";
+    again.lastElementChild.textContent = curC === BEATS.length - 1 ? "↺" : "↻";
     card.hidden = false;
     card.classList.remove("is-free");
     stageEl.dataset.beat = beat.id;

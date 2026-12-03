@@ -16,15 +16,15 @@
   ];
   const blocks = {
     rank: ["Search ranks", "Dense and SPLADE reciprocal ranks, fused score, search agreement and seed flag."],
-    dense_cos: ["Question cosine", "Similarity between the question and candidate embeddings."],
-    topo_STRUCT: ["Topology", "Seed distance, reachability, degree and nearby seed counts on structural links."],
-    depth_STRUCT: ["By distance", "Seed support, query similarity and embedding context grouped by exact hop distance."],
-    SEMB: ["Embedding match", "64 learned query–candidate interactions. Each checkpoint learns its own projection."],
+    dense_cos: ["Meaning match", "How close the question and the passage are in meaning (cosine of their embeddings)."],
+    topo_STRUCT: ["Seed distance","Seed distance, reachability, degree and nearby seed counts on structural links."],
+    depth_STRUCT: ["Distance groups","Seed support, query similarity and embedding context grouped by exact hop distance."],
+    SEMB: ["Question–passage fit", "64 learned numbers about how the question and this passage fit together. Each checkpoint learns its own."],
     SEED: ["Seed similarity", "Mean and maximum similarity to the seeds, including the highest-ranked anchors."],
     WALK: ["Structural walks", "Counts of paths from seeds, split by length and stored link direction."],
     DISTS: ["Seed reach", "Counts, mass and similarity of seeds at each distance, plus repeated neighbour averaging."],
     WALKF: ["All-link walks", "Walk counts across structural, entity and neighbour links, with separate one-hop counts."],
-    CHAIN: ["Relation chains", "For typed knowledge graphs, a learned correction uses sequences of relation types reached from the seeds."],
+    CHAIN: ["Link-kind path", "The kinds of link crossed on the way from a seed to the passage, one after another. A learned correction scores which sequences point at answers."],
   };
   const score = (value, digits = 3) => Number.isFinite(value) ? value.toFixed(digits).replace(/^-0\.0+$/, "0." + "0".repeat(digits)) : "—";
   const signed = value => (value > 0 ? "+" : value < 0 ? "−" : "") + score(Math.abs(value));

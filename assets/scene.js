@@ -20,11 +20,12 @@
     const charge = d3.forceManyBody().strength(-22).distanceMax(195);
     const pullX = d3.forceX(0);
     const pullY = d3.forceY(0);
+    const collide = d3.forceCollide(4.5).strength(.65);
     const simulation = d3.forceSimulation().stop()
       .alphaTarget(.07).alphaDecay(.07).velocityDecay(.45)
       .force("links", linkForce)
       .force("charge", charge)
-      .force("collision", d3.forceCollide(4.5).strength(.65))
+      .force("collision", collide)
       .force("x", pullX)
       .force("y", pullY)
       .force("drift", alpha => {
@@ -52,8 +53,6 @@
     let panTouch = false;
     let visible = true;
     let forceFit = true;
-    let hits = [];
-    let strokes = [];
     let sky = null;
     let skyExit = null;
     let linkTypes = null;
@@ -61,6 +60,18 @@
     let look = { alpha: 1, width: 1 };       // how strongly the links show (the story turns them up)
     let quiet = new Set();                   // nodes the story labels itself: the scene keeps its own name off them
     let pulse = null;                        // links of some kinds draw themselves in, once
+    const LIVE_MAX = 420;                    // up to this many nodes the layout keeps drifting; a bigger graph settles, then stops redrawing
+    const TAU = Math.PI * 2;
+    const typeIndex = Object.fromEntries(keys.map((key, i) => [key, i]));
+    const layer = document.createElement("canvas");   // the quiet links of a big, still graph: drawn once, then copied
+    const layerCtx = layer.getContext("2d");
+    const layerStamp = [];                   // what that drawing was made from; any change draws it again
+    const stamp = [];
+    const flag = { focus: undefined, transfer: undefined, hovered: false, spotlight: false, bursting: false };   // reused, so a frame allocates nothing per link
+    const noHighlight = new Set();
+    let positions = 0, linkSet = 0, kindSet = 0;   // versions: node positions, the link list, the link kinds shown
+    let transitionUntil = 0, enterUntil = 0, lastStride = 1, linkAnimating = false;
+    let labelHits = [];
     const skyRadius = 670;
 
     function schedule() {
@@ -110,6 +121,9 @@
         source: edge.a.id, target: edge.b.id, edge, types: edge.active,
         enter: oldLinks.has(edge.key) && edge.active.every(type => oldLinks.get(edge.key).types.includes(type)) ? null : now,
       }));
+      linkSet++;
+      if (fading.length || links.some(link => link.enter)) transitionUntil = now + 720;
+      if (nodes.some(node => node.enter === now)) enterUntil = now + 560;
       linkForce.links([]);
       simulation.nodes(nodes);
       linkForce.links(links)
@@ -118,7 +132,13 @@
       pullX.strength(shrunk ? .11 : .046);
       pullY.strength(shrunk ? .13 : .063);
       charge.strength(n > 1200 ? -11 : shrunk ? -16 : -24);
+      simulation.alphaTarget(n <= LIVE_MAX ? .07 : 0);   // a big graph settles; a small one keeps its slow drift
+      // A big graph is laid out more coarsely and for fewer steps: its many-body force is most of a step's cost, and dots this small never touch.
+      const big = n > 900;
+      charge.theta(big ? 1.9 : .9).distanceMax(big ? 150 : 195);
+      simulation.alphaDecay(big ? .1 : .07).force("collision", big ? null : collide);
       simulation.alpha(fresh ? 1 : .7);
+      positions++;
       if (fresh || motion.matches) simulation.tick(n > 1200 ? 9 : motion.matches ? 24 : 13);
       if (selected && !model.ids.has(selected.id)) selected = null;
       lastPaint = 0;
@@ -210,6 +230,7 @@
 
     function setLinkTypes(types) {
       linkTypes = types;
+      kindSet++;
       hover = null;
       schedule();
     }
@@ -340,6 +361,18 @@
       return { x: cx() + (node.x - camera.x) * camera.scale, y: cy() + (node.y - camera.y) * camera.scale };
     }
 
+    function pixelRatio() {
+      return Math.min(devicePixelRatio || 1, nodes.length > 900 || links.length > 2500 ? 1.5 : 2);
+    }
+
+    function sizeCanvas(ratio) {
+      const w = Math.round(width * ratio), h = Math.round(height * ratio);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+    }
+
     function draw(now) {
       frame = 0;
       clock = now;
@@ -349,10 +382,12 @@
         return;
       }
       lastPaint = now;
+      const living = nodes.length <= LIVE_MAX;
       const stepMs = nodes.length > 900 ? 44 : 15;
-      if (!paused && now - lastTick >= stepMs) {
+      if (!paused && (living || simulation.alpha() > simulation.alphaMin()) && now - lastTick >= stepMs) {
         simulation.tick();
         lastTick = now;
+        positions++;
       }
       if (!hasFit) fit(false);
       if (destination) {
@@ -361,7 +396,8 @@
         for (const key of ["x", "y", "scale"]) camera[key] = mix(destination.from[key], destination.to[key], ease);
         if (p === 1) destination = null;
       }
-      const ratio = Math.min(devicePixelRatio || 1, 2);
+      const ratio = pixelRatio();
+      sizeCanvas(ratio);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, width, height);
       fading = fading.filter(link => now - link.exit < 620);
@@ -370,8 +406,10 @@
       paintLinks(now);
       paintNodes(now);
       const noting = overlay ? overlay(ctx, { project, width, height, curve, curvePoint, scale: camera.scale }, now) : false;
-      if (!paused || destination || departing.length || fading.length || skyExit || (sky && now - sky.start < 550) || nodes.some(node => now - node.enter < 520) ||
-          (signal && now - signal.start < 720 && !motion.matches) || noting || (pulse && now - pulse.start < pulse.ms)) schedule();
+      // A big graph that has settled draws nothing more until something asks; a small one keeps its slow drift.
+      const warm = !paused && (living || simulation.alpha() > simulation.alphaMin());
+      if (warm || destination || departing.length || fading.length || skyExit || (sky && now - sky.start < 550) || now < enterUntil ||
+          (signal && now - signal.start < 720 && !motion.matches) || noting || linkAnimating || (pulse && now - pulse.start < pulse.ms)) schedule();
     }
 
     function curve(a, b, i, count) {
@@ -391,154 +429,298 @@
       return { x: q * q * a.x + 2 * q * p * mid.x + p * p * b.x, y: q * q * a.y + 2 * q * p * mid.y + p * p * b.y };
     }
 
+    function touches(types, set) {
+      for (let i = 0; i < types.length; i++) if (set.has(types[i])) return true;
+      return false;
+    }
+
+    // What a link is doing right now, written into `flag` (reused). The painter and the hit test both read it, so they agree.
+    function readLink(link, step, burst) {
+      const source = link.source, target = link.target;
+      flag.focus = selected ? selected.routes.get(link.edge.key) : undefined;
+      flag.transfer = signal ? signal.paths.get(link.edge.key) : undefined;
+      flag.hovered = hover != null && (hover.id === source.id || hover.id === target.id || hover.edge?.key === link.edge.key);
+      flag.spotlight = Boolean((source.seed && (step === 1 || source.passage.rank <= 5)) || (target.seed && (step === 1 || target.passage.rank <= 5)));
+      flag.bursting = burst != null && touches(link.types, burst.types);
+    }
+
+    function curveInto(out, ax, ay, bx, by, i, count) {
+      const dx = bx - ax, dy = by - ay;
+      const l = Math.max(1, Math.hypot(dx, dy));
+      const bend = count > 1 ? (i - (count - 1) / 2) * Math.min(8, l / 5) : Math.min(6, l * .08);
+      out.x = (ax + bx) / 2 - dy / l * bend;
+      out.y = (ay + by) / 2 + dx / l * bend;
+      return out;
+    }
+
     function paintLinks(now) {
-      strokes = [];
-      const pools = new Map(keys.map(type => [type, new Path2D()]));
-      const front = [];
-      const highlightedIds = new Set(selected ? [selected.id] : []);
+      const total = links.length + fading.length;
       const count = links.length;
-      const stride = Math.max(1, Math.ceil((count + fading.length) / (camera.scale >= 1.6 ? 7400 : 4500)));
+      const step = Math.max(1, Math.ceil(total / (camera.scale >= 1.6 ? 7400 : 4500)));
+      lastStride = step;
       const travel = signal ? clamp((now - signal.start) / 680, 0, 1) : 1;
       const burst = pulse && now - pulse.start < pulse.ms ? pulse : null;
       const burstAt = burst ? (now - burst.start) / burst.ms : 1;
       const burstGrow = burst ? clamp((now - burst.start) / burst.draw, 0, 1) : 1;
+      const ratio = pixelRatio();
+      // The quiet links of a big graph are drawn once into `layer` and copied from then on, until the view, the layout or the links change.
+      const cached = total >= 500 && now >= transitionUntil;
+      let build = true;
+      if (cached) {
+        stamp[0] = camera.x; stamp[1] = camera.y; stamp[2] = camera.scale; stamp[3] = cx(); stamp[4] = cy();
+        stamp[5] = width; stamp[6] = height; stamp[7] = ratio; stamp[8] = positions; stamp[9] = linkSet; stamp[10] = kindSet;
+        stamp[11] = (selected ? 1 : 0) + (signal ? 2 : 0) + (sky ? 4 : 0); stamp[12] = look.alpha; stamp[13] = look.width;
+        build = false;
+        for (let i = 0; i < stamp.length; i++) if (stamp[i] !== layerStamp[i]) { build = true; break; }
+        if (build) for (let i = 0; i < stamp.length; i++) layerStamp[i] = stamp[i];
+      } else layerStamp.length = 0;
+      const pools = build ? keys.map(() => new Path2D()) : null;
+      const buckets = new Map();               // links drawn on top, grouped by kind, strength and width: one stroke per group
+      const tips = new Path2D();
+      let tipCount = 0;
+      const specials = [];                     // the few links that carry a moving dot
+      linkAnimating = false;
+      const highlighted = selected ? new Set([selected.id]) : noHighlight;
+      const ox = cx(), oy = cy(), sc = camera.scale, camX = camera.x, camY = camera.y;
+      const mid = { x: 0, y: 0 };
       let index = 0;
-      for (const link of [...links, ...fading]) {
-        const focus = selected?.routes.get(link.edge.key);
-        const transfer = signal?.paths.get(link.edge.key);
-        const hovered = hover?.id === link.source.id || hover?.id === link.target.id || hover?.edge?.key === link.edge.key;
-        const spotlight = (link.source.seed && (stride === 1 || link.source.passage.rank <= 5)) ||
-          (link.target.seed && (stride === 1 || link.target.passage.rank <= 5));
-        const bursting = burst && link.types.some(type => burst.types.has(type));
-        if (index++ % stride && !focus && !transfer && !hovered && !spotlight && !bursting) continue;
-        const a = projection(link.source);
-        const b = projection(link.target);
-        if ((a.x < -10 && b.x < -10) || (a.x > width + 10 && b.x > width + 10) ||
-            (a.y < -10 && b.y < -10) || (a.y > height + 10 && b.y > height + 10)) continue;
-        if (focus) { highlightedIds.add(link.source.id); highlightedIds.add(link.target.id); }
-        const shown = linkTypes ? link.types.filter(type => linkTypes.has(type)) : link.types;
-        for (const [index, type] of shown.entries()) {
-          const mid = curve(a, b, index, shown.length);
-          const chosen = focus?.has(type);
-          const hot = chosen || Boolean(transfer) || (hovered && (!hover.edge || hover.type === type));
-          const edge = { edge: link.edge, type, a, mid, b, hot, featured: spotlight || hot };
-          const transition = link.exit ? clamp(1 - (now - link.exit) / 620, 0, 1)
-            : link.enter ? clamp((now - link.enter) / 430, 0, 1) : 1;
-          if (!link.exit) strokes.push(edge);
-          const burstEdge = burst && !link.exit && burst.types.has(type);
-          if (hot || burstEdge || (spotlight && !selected) || transition < 1) {
-            let alpha = hot ? .94 : spotlight && !selected ? .52 : selected || sky ? .055 : .22;
-            if (!hot && !spotlight) alpha = Math.min(.6, alpha * look.alpha);
-            let grow = 1;
-            let glow = false;
-            if (burstEdge) {   // drawn in along the curve, bright, then settling back to the page's own strength
-              const ease = burstGrow * burstGrow * (3 - 2 * burstGrow);
-              grow = motion.matches ? 1 : ease;
-              glow = true;
-              alpha = Math.max(alpha, .96 * (1 - clamp((burstAt - .55) / .45, 0, 1) * .92));
-            } else if (!link.exit && link.enter && transition < 1 && !motion.matches) grow = transition;
-            front.push({ ...edge, alpha: burstEdge ? alpha : alpha * transition, grow, glow, width: hot ? 2 : burstEdge ? 2.5 : 1.1 * look.width,
-              sparkle: chosen && !paused, flow: index === 0 ? transfer : null, forward: transfer?.from === link.source.id });
-          } else drawCurve(pools.get(type), a, mid, b);
+      for (let pass = 0; pass < 2; pass++) {
+        const list = pass ? fading : links;
+        const exiting = pass === 1;
+        for (let li = 0; li < list.length; li++) {
+          const link = list[li];
+          const skipped = index++ % step !== 0;
+          readLink(link, step, burst);
+          const { focus, transfer, hovered, spotlight, bursting } = flag;
+          if (skipped && !focus && !transfer && !hovered && !spotlight && !bursting) continue;
+          const staticFront = spotlight && !selected;
+          if (!build && !focus && !transfer && !hovered && !bursting && !staticFront) continue;   // it is in the copied layer already
+          const source = link.source, target = link.target;
+          const ax = ox + (source.x - camX) * sc, ay = oy + (source.y - camY) * sc;
+          const bx = ox + (target.x - camX) * sc, by = oy + (target.y - camY) * sc;
+          if ((ax < -10 && bx < -10) || (ax > width + 10 && bx > width + 10) ||
+              (ay < -10 && by < -10) || (ay > height + 10 && by > height + 10)) continue;
+          if (focus) { highlighted.add(source.id); highlighted.add(target.id); }
+          let shown = 0;
+          for (let t = 0; t < link.types.length; t++) if (!linkTypes || linkTypes.has(link.types[t])) shown++;
+          let slot = 0;
+          for (let t = 0; t < link.types.length; t++) {
+            const type = link.types[t];
+            if (linkTypes && !linkTypes.has(type)) continue;
+            curveInto(mid, ax, ay, bx, by, slot, shown);
+            const chosen = focus ? focus.has(type) : false;
+            const hot = chosen || Boolean(transfer) || (hovered && (!hover.edge || hover.type === type));
+            const transition = exiting ? clamp(1 - (now - link.exit) / 620, 0, 1)
+              : link.enter ? clamp((now - link.enter) / 430, 0, 1) : 1;
+            const burstEdge = burst != null && !exiting && burst.types.has(type);
+            const front = hot || burstEdge || staticFront || transition < 1;
+            if (front) {
+              let alpha = hot ? .94 : staticFront ? .52 : selected || sky ? .055 : .22;
+              if (!hot && !spotlight) alpha = Math.min(.6, alpha * look.alpha);
+              let grow = 1;
+              let glow = false;
+              if (burstEdge) {   // drawn in along the curve, bright, then settling back to the page's own strength
+                const ease = burstGrow * burstGrow * (3 - 2 * burstGrow);
+                grow = motion.matches ? 1 : ease;
+                glow = true;
+                alpha = Math.max(alpha, .96 * (1 - clamp((burstAt - .55) / .45, 0, 1) * .92));
+              } else if (!exiting && link.enter && transition < 1 && !motion.matches) grow = transition;
+              const shownAlpha = burstEdge ? alpha : alpha * transition;
+              const strength = Math.round(clamp(shownAlpha, 0, 1) * 30);
+              if (strength > 0) {
+                let hx = bx, hy = by, kx = mid.x, ky = mid.y;
+                if (grow < 1) {
+                  const q = 1 - grow;
+                  hx = q * q * ax + 2 * q * grow * mid.x + grow * grow * bx;
+                  hy = q * q * ay + 2 * q * grow * mid.y + grow * grow * by;
+                  kx = ax + (mid.x - ax) * grow;
+                  ky = ay + (mid.y - ay) * grow;
+                }
+                const code = hot ? 0 : burstEdge ? 1 : 2;
+                const key = (((strength * 4 + code) * 2 + (glow ? 1 : 0)) * 16 + typeIndex[type]);
+                let bucket = buckets.get(key);
+                if (!bucket) {
+                  bucket = { path: new Path2D(), glow: glow ? new Path2D() : null };
+                  buckets.set(key, bucket);
+                }
+                bucket.path.moveTo(ax, ay);
+                bucket.path.quadraticCurveTo(kx, ky, hx, hy);
+                if (glow) {
+                  bucket.glow.moveTo(ax, ay);
+                  bucket.glow.quadraticCurveTo(kx, ky, hx, hy);
+                  if (grow < 1) { tips.moveTo(hx + 2.6, hy); tips.arc(hx, hy, 2.6, 0, TAU); tipCount++; }
+                }
+              }
+              const sparkle = chosen && !paused;
+              const flowing = slot === 0 && transfer && travel < 1 && !motion.matches ? transfer : null;
+              if (sparkle || flowing) {
+                specials.push({ ax, ay, mx: mid.x, my: mid.y, bx, by, type, alpha: shownAlpha, sparkle, flow: flowing,
+                  forward: transfer?.from === source.id, phase: phaseOf(link.edge.a.id) });
+                if (sparkle) linkAnimating = true;
+              }
+            }
+            if (build && (cached ? !staticFront : !front)) {
+              const path = pools[typeIndex[type]];
+              path.moveTo(ax, ay);
+              path.quadraticCurveTo(mid.x, mid.y, bx, by);
+            }
+            slot++;
+          }
         }
       }
-      for (const [type, path] of pools) {
+      const strokePools = target => {
         const base = selected || signal || sky ? .063 : count > 2500 ? .10 : .23;
-        ctx.globalAlpha = Math.min(.55, base * look.alpha);
-        ctx.lineWidth = .83 * look.width;
+        target.globalAlpha = Math.min(.55, base * look.alpha);
+        target.lineWidth = .83 * look.width;
+        for (let i = 0; i < keys.length; i++) {
+          target.strokeStyle = families[keys[i]].color;
+          target.setLineDash(count > 2200 ? [] : families[keys[i]].dash);
+          target.stroke(pools[i]);
+        }
+        target.globalAlpha = 1;
+        target.setLineDash([]);
+      };
+      if (cached) {
+        if (build) {
+          if (layer.width !== canvas.width || layer.height !== canvas.height) { layer.width = canvas.width; layer.height = canvas.height; }
+          layerCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+          layerCtx.clearRect(0, 0, width, height);
+          strokePools(layerCtx);
+        }
+        ctx.globalAlpha = 1;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);   // device pixels, one to one
+        ctx.drawImage(layer, 0, 0);
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      } else strokePools(ctx);
+      const order = [...buckets.keys()].sort((x, y) => x - y);   // weakest first, so the strong ones lie on top
+      for (const key of order) {
+        const bucket = buckets.get(key);
+        const type = keys[key % 16];
+        const t = (key - key % 16) / 16;
+        const glow = t % 2 === 1;
+        const u = (t - (glow ? 1 : 0)) / 2;
+        const code = u % 4;
+        const alpha = (u - code) / 4 / 30;
+        const strokeWidth = code === 0 ? 2 : code === 1 ? 2.5 : 1.1 * look.width;
         ctx.strokeStyle = families[type].color;
-        ctx.setLineDash(count > 2200 ? [] : families[type].dash);
-        ctx.stroke(path);
-      }
-      front.sort((a, b) => a.alpha - b.alpha);
-      for (const edge of front) {
-        const { a, mid, b, type, hot, alpha, sparkle, flow, forward, grow, glow, width: strokeWidth } = edge;
-        ctx.strokeStyle = families[type].color;
-        const part = grow < 1;
-        const head = part ? curvePoint(a, mid, b, grow) : b;
-        const bend = part ? { x: a.x + (mid.x - a.x) * grow, y: a.y + (mid.y - a.y) * grow } : mid;
-        if (glow) {   // a wide, faint underlay, so a new kind of link reads against the others
+        if (bucket.glow) {   // a wide, faint underlay, so a new kind of link reads against the others
           ctx.globalAlpha = alpha * .16;
           ctx.lineWidth = strokeWidth * 3.4;
           ctx.setLineDash([]);
-          ctx.beginPath();
-          drawCurve(ctx, a, bend, head);
-          ctx.stroke();
+          ctx.stroke(bucket.glow);
         }
         ctx.globalAlpha = alpha;
         ctx.lineWidth = strokeWidth;
         ctx.setLineDash(families[type].dash);
-        ctx.beginPath();
-        drawCurve(ctx, a, bend, head);
-        ctx.stroke();
-        if (glow && part) {   // the tip of the line that is being drawn
-          ctx.setLineDash([]);
-          ctx.fillStyle = "#fff6e6";
-          ctx.globalAlpha = .9;
+        ctx.stroke(bucket.path);
+      }
+      ctx.setLineDash([]);
+      if (tipCount) {   // the tips of the lines that are being drawn
+        ctx.fillStyle = "#fff6e6";
+        ctx.globalAlpha = .9;
+        ctx.fill(tips);
+      }
+      for (const dot of specials) {
+        ctx.globalAlpha = dot.alpha;
+        if (dot.sparkle) {
+          const p = (now * .00061 + dot.phase) % 1, q = 1 - p;
+          ctx.fillStyle = families[dot.type].color;
           ctx.beginPath();
-          ctx.arc(head.x, head.y, 2.6, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.globalAlpha = alpha;
-        }
-        if (sparkle) {
-          const p = curvePoint(a, mid, b, (now * .00061 + phaseOf(edge.edge.a.id)) % 1);
-          ctx.fillStyle = families[type].color;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+          ctx.arc(q * q * dot.ax + 2 * q * p * dot.mx + p * p * dot.bx, q * q * dot.ay + 2 * q * p * dot.my + p * p * dot.by, 2.5, 0, TAU);
           ctx.fill();
         }
-        if (flow && travel < 1 && !motion.matches) {
-          const p = curvePoint(a, mid, b, forward ? travel : 1 - travel);
+        if (dot.flow) {
+          const p = dot.forward ? travel : 1 - travel, q = 1 - p;
           ctx.fillStyle = gold;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, 2.8 + Math.min(2, Math.sqrt(Math.abs(flow.amount))), 0, Math.PI * 2);
+          ctx.arc(q * q * dot.ax + 2 * q * p * dot.mx + p * p * dot.bx, q * q * dot.ay + 2 * q * p * dot.my + p * p * dot.by,
+            2.8 + Math.min(2, Math.sqrt(Math.abs(dot.flow.amount))), 0, TAU);
           ctx.fill();
         }
       }
       ctx.globalAlpha = 1;
-      ctx.setLineDash([]);
-      paintNodes.focused = highlightedIds;
+      paintNodes.focused = highlighted;
     }
 
     function paintNodes(now) {
-      hits = [];
+      labelHits = [];
       const labels = [];
       const focused = paintNodes.focused;
       const compact = nodes.length > 650;
       const easing = signal && !motion.matches ? clamp((now - signal.start) / 420, 0, 1) : 1;
-      for (const node of [...nodes, ...departing]) {
-        const p = projection(node);
-        const fade = node.exit ? clamp(1 - (now - node.exit) / 820, 0, 1) : clamp((now - node.enter) / 520, .07, 1);
-        if (node.exit) {
-          p.x += (p.x - cx()) * (1 - fade) * .12;
-          p.y += (p.y - cy()) * (1 - fade) * .12;
+      const zoom = clamp(Math.sqrt(camera.scale), .72, 1.45);
+      const ox = cx(), oy = cy();
+      const dots = new Map();                  // nodes drawn together: same strength, same colour
+      const squares = new Map();
+      const rings = new Map();
+      const crowd = nodes.length > LIVE_MAX;
+      for (let pass = 0; pass < 2; pass++) {
+        const list = pass ? departing : nodes;
+        for (let i = 0; i < list.length; i++) {
+          const node = list[i];
+          if (!pass) node.sr = 0;
+          let px = ox + (node.x - camera.x) * camera.scale;
+          let py = oy + (node.y - camera.y) * camera.scale;
+          const fade = node.exit ? clamp(1 - (now - node.exit) / 820, 0, 1) : clamp((now - node.enter) / 520, .07, 1);
+          if (node.exit) {
+            px += (px - ox) * (1 - fade) * .12;
+            py += (py - oy) * (1 - fade) * .12;
+          }
+          if (px < -12 || px > width + 12 || py < -12 || py > height + 12) continue;
+          const current = selected?.id === node.id || signal?.focus === node.id || hover?.id === node.id || pointer?.node?.id === node.id;
+          const bright = current || focused.has(node.id);
+          const value = mix(signal?.previous?.get(node.id) ?? 0, signal?.values?.get(node.id) ?? 0, easing);
+          const intensity = Math.sqrt(Math.max(0, value));
+          const r = ((current ? 5.8 : node.seed ? 4.9 : node.passage.supporting ? 4.3 : compact ? 1.65 : 2.35) + intensity * 3.6) * zoom;
+          const warm = node.seed || intensity > .6;
+          const alpha = fade * (bright ? 1 : signal ? .24 + intensity * .75 : selected ? .27 : node.highlight ? .97 : sky ? .27 : .67);
+          const key = Math.round(clamp(alpha, 0, 1) * 40) * 2 + (warm ? 1 : 0);
+          if (crowd && !node.highlight && !current && !node.pinned && intensity < .05 && r <= 2.45) {
+            // a plain dot in a big graph: a square of the same area is ten times cheaper to fill than a circle
+            let list = squares.get(key);
+            if (!list) { list = []; squares.set(key, list); }
+            list.push(px, py, r * .886);
+          } else {
+            let path = dots.get(key);
+            if (!path) { path = new Path2D(); dots.set(key, path); }
+            path.moveTo(px + r, py);
+            path.arc(px, py, r, 0, TAU);
+          }
+          if (node.highlight || current || node.pinned || intensity > .3) {
+            const ringAlpha = alpha * (current || node.pinned ? .88 : .48);
+            const ringKey = (Math.round(clamp(ringAlpha, 0, 1) * 40) * 2 + (warm ? 1 : 0)) * 2 + (current ? 1 : 0);
+            let ring = rings.get(ringKey);
+            if (!ring) { ring = new Path2D(); rings.set(ringKey, ring); }
+            const rr = r + (current ? 5 : 3);
+            ring.moveTo(px + rr, py);
+            ring.arc(px, py, rr, 0, TAU);
+          }
+          if (!node.exit) {
+            node.sx = px; node.sy = py; node.sr = Math.max(6, r + 3);
+            const namedNeighbour = selected && focused.size <= 9 && focused.has(node.id);
+            if ((current || namedNeighbour || intensity > .69 || (!selected && node.highlight && (node.passage.rank <= 4 || node.passage.supporting))) && !quiet.has(node.id)) {
+              labels.push({ hit: { x: px, y: py, id: node.id, radius: node.sr, node }, current });
+            }
+          }
         }
-        if (p.x < -12 || p.x > width + 12 || p.y < -12 || p.y > height + 12) continue;
-        const current = selected?.id === node.id || signal?.focus === node.id || hover?.id === node.id || pointer?.node?.id === node.id;
-        const bright = current || focused.has(node.id);
-        const value = mix(signal?.previous?.get(node.id) ?? 0, signal?.values?.get(node.id) ?? 0, easing);
-        const intensity = Math.sqrt(Math.max(0, value));
-        const r = ((current ? 5.8 : node.seed ? 4.9 : node.passage.supporting ? 4.3 : compact ? 1.65 : 2.35) + intensity * 3.6) * clamp(Math.sqrt(camera.scale), .72, 1.45);
-        const color = node.seed || intensity > .6 ? gold : violet;
-        ctx.globalAlpha = fade * (bright ? 1 : signal ? .24 + intensity * .75 : selected ? .27 : node.highlight ? .97 : sky ? .27 : .67);
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-        ctx.fill();
-        if (node.highlight || current || node.pinned || intensity > .3) {
-          ctx.strokeStyle = color;
-          ctx.globalAlpha *= current || node.pinned ? .88 : .48;
-          ctx.lineWidth = current ? 1.5 : 1;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, r + (current ? 5 : 3), 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        if (!node.exit) {
-          const hit = { ...p, id: node.id, radius: Math.max(6, r + 3), node };
-          hits.push(hit);
-          const namedNeighbour = selected && focused.size <= 9 && focused.has(node.id);
-          if (quiet.has(node.id)) { /* the story names it */ } else if (current || namedNeighbour || intensity > .69 || (!selected && node.highlight && (node.passage.rank <= 4 || node.passage.supporting))) labels.push({ hit, current });
-        }
+      }
+      for (const key of [...squares.keys()].sort((x, y) => x - y)) {
+        const list = squares.get(key);
+        ctx.globalAlpha = (key >> 1) / 40;
+        ctx.fillStyle = key & 1 ? gold : violet;
+        for (let i = 0; i < list.length; i += 3) ctx.fillRect(list[i] - list[i + 2], list[i + 1] - list[i + 2], list[i + 2] * 2, list[i + 2] * 2);
+      }
+      for (const key of [...dots.keys()].sort((x, y) => x - y)) {
+        ctx.globalAlpha = (key >> 1) / 40;
+        ctx.fillStyle = key & 1 ? gold : violet;
+        ctx.fill(dots.get(key));
+      }
+      for (const key of [...rings.keys()].sort((x, y) => x - y)) {
+        const current = key & 1, warm = (key >> 1) & 1;
+        ctx.globalAlpha = (key >> 2) / 40;
+        ctx.strokeStyle = warm ? gold : violet;
+        ctx.lineWidth = current ? 1.5 : 1;
+        ctx.stroke(rings.get(key));
       }
       labels.sort((a, b) => Number(b.current) - Number(a.current) || Number(b.hit.node.seed) - Number(a.hit.node.seed));
       const occupied = [];
@@ -559,6 +741,7 @@
         ctx.fillText(label, x, y);
         hit.label = { x, y, right: x + w };
         occupied.push(hit.label);
+        labelHits.push(hit);
       }
       ctx.globalAlpha = 1;
     }
@@ -571,29 +754,54 @@
     }
 
     function targetAt(p) {
-      let node;
-      let best = Infinity;
-      for (const hit of hits) {
+      for (const hit of labelHits) {
         const label = hit.label;
         if (label && p.x >= label.x && p.x <= label.right && p.y >= label.y - 12 && p.y <= label.y + 3) return hit;
-        const distance = Math.hypot(p.x - hit.x, p.y - hit.y);
-        if (distance < hit.radius && distance < best) {
+      }
+      let node;
+      let best = Infinity;
+      for (const candidate of nodes) {
+        if (!candidate.sr) continue;
+        const distance = Math.hypot(p.x - candidate.sx, p.y - candidate.sy);
+        if (distance < candidate.sr && distance < best) {
           best = distance;
-          node = hit;
+          node = candidate;
         }
       }
-      if (node) return node;
+      if (node) return { x: node.sx, y: node.sy, id: node.id, radius: node.sr, node };
+      // Links are measured here, from where they are now, rather than kept from the last paint (a paint keeps nothing per link).
       let edge, strong;
       best = 5;
       let strongDistance = 4.2;
-      for (const stroke of strokes) {
-        const { a, mid, b } = stroke;
-        if (p.x < Math.min(a.x, mid.x, b.x) - 5 || p.x > Math.max(a.x, mid.x, b.x) + 5 ||
-            p.y < Math.min(a.y, mid.y, b.y) - 5 || p.y > Math.max(a.y, mid.y, b.y) + 5) continue;
-        const midpoint = curvePoint(a, mid, b, .5);
-        const distance = Math.min(distanceToLine(p, a, midpoint), distanceToLine(p, midpoint, b));
-        if (distance < best) { best = distance; edge = stroke; }
-        if (stroke.featured && distance < strongDistance) { strongDistance = distance; strong = stroke; }
+      const burst = pulse && performance.now() - pulse.start < pulse.ms ? pulse : null;
+      const ox = cx(), oy = cy(), sc = camera.scale;
+      const mid = { x: 0, y: 0 };
+      let index = 0;
+      for (const link of links) {
+        const skipped = index++ % lastStride !== 0;
+        readLink(link, lastStride, burst);
+        const { focus, transfer, hovered, spotlight, bursting } = flag;
+        if (skipped && !focus && !transfer && !hovered && !spotlight && !bursting) continue;
+        const ax = ox + (link.source.x - camera.x) * sc, ay = oy + (link.source.y - camera.y) * sc;
+        const bx = ox + (link.target.x - camera.x) * sc, by = oy + (link.target.y - camera.y) * sc;
+        if (p.x < Math.min(ax, bx) - 14 || p.x > Math.max(ax, bx) + 14 || p.y < Math.min(ay, by) - 14 || p.y > Math.max(ay, by) + 14) continue;
+        let shown = 0;
+        for (let t = 0; t < link.types.length; t++) if (!linkTypes || linkTypes.has(link.types[t])) shown++;
+        let slot = 0;
+        for (let t = 0; t < link.types.length; t++) {
+          const type = link.types[t];
+          if (linkTypes && !linkTypes.has(type)) continue;
+          curveInto(mid, ax, ay, bx, by, slot++, shown);
+          if (p.x < Math.min(ax, mid.x, bx) - 5 || p.x > Math.max(ax, mid.x, bx) + 5 ||
+              p.y < Math.min(ay, mid.y, by) - 5 || p.y > Math.max(ay, mid.y, by) + 5) continue;
+          const a = { x: ax, y: ay }, b = { x: bx, y: by };
+          const midpoint = curvePoint(a, mid, b, .5);
+          const distance = Math.min(distanceToLine(p, a, midpoint), distanceToLine(p, midpoint, b));
+          const hot = (focus ? focus.has(type) : false) || Boolean(transfer) || (hovered && (!hover.edge || hover.type === type));
+          const found = () => ({ edge: link.edge, type, a, mid: { x: mid.x, y: mid.y }, b, hot, featured: spotlight || hot });
+          if (distance < best) { best = distance; edge = found(); }
+          if ((spotlight || hot) && distance < strongDistance) { strongDistance = distance; strong = found(); }
+        }
       }
       if (strong || edge) return strong ?? edge;
       const dot = sky?.dots.find(camera.x + (p.x - cx()) / camera.scale,
@@ -647,6 +855,7 @@
         const node = pointer.node;
         node.x = node.fx = camera.x + (at.x - cx()) / camera.scale;
         node.y = node.fy = camera.y + (at.y - cy()) / camera.scale;
+        positions++;
         simulation.alpha(Math.max(.62, simulation.alpha()));
       } else {
         camera.x = pointer.camera.x - dx / camera.scale;
@@ -696,9 +905,7 @@
     new ResizeObserver(() => {
       width = canvas.clientWidth;
       height = canvas.clientHeight;
-      const ratio = Math.min(devicePixelRatio || 1, 2);
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
+      sizeCanvas(pixelRatio());
       if (forceFit) fit(false);
       schedule();
     }).observe(canvas);
