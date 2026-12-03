@@ -49,7 +49,9 @@
     let camera = { x: 0, y: 0, scale: 1 };
     let destination = null;
     let track = null;                        // the story's camera: a group to keep framed ({ ids, fraction, pad, cap }) or the whole graph ({ fit: true })
-    let goal = null, lastFollow = 0;         // the frame the follower is easing toward, and the clock of its last step
+    const vel = { x: 0, y: 0, s: 0 };       // the follower's speed (world units a second, log-zoom a second): it carries across a change of target
+    const leadVel = { x: 0, y: 0, s: 0 };   // the lead is what the camera chases; the lead itself chases the target
+    let lead = null, goal = null, lastFollow = 0;         // the frame the follower is easing toward, and the clock of its last step
     let calm = false;                        // the layout settles and then stays still (the story turns this on)
     let centerY = .53;                       // where the middle of the free region sits, as a fraction of its height
     let hasFit = false;
@@ -145,6 +147,10 @@
       positions++;
       if (fresh || motion.matches) simulation.tick(n > 1200 ? 9 : motion.matches ? 24 : 13);
       if (selected && !model.ids.has(selected.id)) selected = null;
+      if (fresh && track) {   // the story already said what to keep in view: start there, not at the origin
+        const frame = frameOf(track);
+        if (frame) { camera = { ...frame }; goal = frame; lead = null; hasFit = true; vel.x = vel.y = vel.s = 0; }
+      }
       lastPaint = 0;
       schedule();
     }
@@ -152,7 +158,10 @@
     // the camera that holds every node (or the corpus) in the free part of the window
     function fitFrame(pad = { x: 28, y: 42 }) {
       if (!width || !height || !nodes.length) return null;
-      if (sky) return { x: 0, y: 0, scale: Math.min((width - insets.left - insets.right - 2 * pad.x) / 1180, (height - insets.top - insets.bottom - 2 * pad.y) / 815) };
+      if (sky) {   // the sky is a flat ellipse, 1340 by 580 units, so it fills a wide, low band; it takes the free region with only a little room around it
+        const px = Math.min(pad.x, 24), py = Math.min(pad.y, 14);
+        return placed(0, 0, Math.min((width - insets.left - insets.right - 2 * px) / 1340, (height - insets.top - insets.bottom - 2 * py) / 580));
+      }
       let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
       for (const node of nodes) {
         left = Math.min(left, node.x);
@@ -161,7 +170,7 @@
         bottom = Math.max(bottom, node.y);
       }
       const scale = clamp(Math.min((width - insets.left - insets.right - 2 * pad.x) / Math.max(45, right - left), (height - insets.top - insets.bottom - 2 * pad.y) / Math.max(45, bottom - top)), .23, 4.2);
-      return { x: (left + right) / 2, y: (top + bottom) / 2, scale };
+      return placed((left + right) / 2, (top + bottom) / 2, scale);
     }
 
     function fit(animated = true, pad) {
@@ -173,7 +182,8 @@
     }
 
     function aim(value, animated = true) {
-      track = goal = null;   // any other move of the camera ends the follower
+      track = goal = lead = null;   // any other move of the camera ends the follower
+      vel.x = vel.y = vel.s = 0;
       if (animated && !motion.matches) destination = { from: { ...camera }, to: value, start: performance.now() };
       else {
         camera = value;
@@ -187,12 +197,12 @@
       const node = active && nodes.includes(active) ? active : sky?.byId.get(id);
       if (!node) return;
       forceFit = false;
-      aim({ x: node.x, y: node.y, scale: Math.max(camera.scale, minScale) });
+      aim(placed(node.x, node.y, Math.max(camera.scale, minScale)));
     }
 
     // The box around some passages (all of them when `ids` is null); the corpus sky is a fixed drawing.
     function boxOf(ids) {
-      if (!ids && sky) return { left: -590, right: 590, top: -408, bottom: 408, found: 1 };
+      if (!ids && sky) return { left: -670, right: 670, top: -290, bottom: 290, found: 1 };
       let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity, found = 0;
       const list = ids ? ids.map(id => layout.get(id)) : nodes;
       for (const node of list) {
@@ -236,36 +246,57 @@
       if (!spec.ids) return fitFrame(spec.pad);
       const box = boxOf(spec.ids);
       if (!box) return fitFrame(spec.pad);
-      return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2, scale: clamp(scaleIn(box, insets, spec.fraction ?? .9, spec.pad ?? { x: 70, y: 56 }), .23, spec.cap ?? 3.6) };
+      return placed((box.left + box.right) / 2, (box.top + box.bottom) / 2, clamp(scaleIn(box, insets, spec.fraction ?? .9, spec.pad ?? { x: 70, y: 56 }), .23, spec.cap ?? 3.6));
     }
     function follow(spec, snap = false) {
+      const was = Boolean(track);
       track = spec ? { ...spec } : null;
       goal = null;
       lastFollow = 0;
       destination = null;
+      if (!spec || !was) lead = null;   // a move already under way keeps its lead and its speed when the target changes
+      if (!spec) vel.x = vel.y = vel.s = 0;
       if (spec) {
         forceFit = false;
         const frame = snap || !hasFit ? frameOf(track) : null;
-        if (frame) { camera = { ...frame }; goal = frame; hasFit = true; }
+        if (frame) { camera = { ...frame }; goal = frame; lead = null; hasFit = true; vel.x = vel.y = vel.s = 0; }
       }
       schedule();
     }
+    const OMEGA = 10;   // each of the two springs' rate: the pair arrives in about two thirds of a second, starts with no jolt and never overshoots
     function followStep(now) {   // true while the camera is still on its way
       const want = frameOf(track);
       if (!want) return false;
       if (!goal) goal = want;
-      else if (Math.hypot(want.x - goal.x, want.y - goal.y) * camera.scale > 16 || Math.abs(Math.log(want.scale / goal.scale)) > .035) goal = want;
-      const dt = lastFollow ? Math.min(250, now - lastFollow) : 16;
+      else if (Math.hypot(want.x - goal.x, want.y - goal.y) * camera.scale > .6 || Math.abs(Math.log(want.scale / goal.scale)) > .002) goal = want;
+      let left = lastFollow ? Math.min(.1, (now - lastFollow) / 1000) : .016;
       lastFollow = now;
-      const dx = goal.x - camera.x, dy = goal.y - camera.y, ds = Math.log(goal.scale / camera.scale);
-      if (Math.hypot(dx, dy) * camera.scale < .25 && Math.abs(ds) < .002) {
+      if (motion.matches) { camera.x = goal.x; camera.y = goal.y; camera.scale = goal.scale; lead = null; vel.x = vel.y = vel.s = 0; return false; }
+      let ls = Math.log(camera.scale);
+      const gs = Math.log(goal.scale);
+      if (!lead) { lead = { x: camera.x, y: camera.y, s: ls }; leadVel.x = leadVel.y = leadVel.s = 0; }
+      const k = OMEGA * OMEGA, d = 2 * OMEGA;
+      while (left > 0) {   // a slow frame is integrated in small steps, so a stall never throws the camera
+        const h = Math.min(left, 1 / 120);
+        left -= h;
+        leadVel.x += (k * (goal.x - lead.x) - d * leadVel.x) * h;
+        leadVel.y += (k * (goal.y - lead.y) - d * leadVel.y) * h;
+        leadVel.s += (k * (gs - lead.s) - d * leadVel.s) * h;
+        lead.x += leadVel.x * h; lead.y += leadVel.y * h; lead.s += leadVel.s * h;
+        vel.x += (k * (lead.x - camera.x) - d * vel.x) * h;
+        vel.y += (k * (lead.y - camera.y) - d * vel.y) * h;
+        vel.s += (k * (lead.s - ls) - d * vel.s) * h;
+        camera.x += vel.x * h; camera.y += vel.y * h; ls += vel.s * h;
+      }
+      camera.scale = Math.exp(ls);
+      const near = Math.hypot(goal.x - camera.x, goal.y - camera.y) * camera.scale < .25 && Math.abs(gs - ls) < .002;
+      const slow = Math.hypot(vel.x, vel.y) * camera.scale < 4 && Math.abs(vel.s) < .02 && Math.hypot(leadVel.x, leadVel.y) * camera.scale < 4;
+      if (near && slow) {
         camera.x = goal.x; camera.y = goal.y; camera.scale = goal.scale;
+        lead = null;
+        vel.x = vel.y = vel.s = 0;
         return false;
       }
-      const k = motion.matches ? 1 : 1 - Math.exp(-dt / 230);
-      camera.x += dx * k;
-      camera.y += dy * k;
-      camera.scale *= Math.exp(ds * k);
       return true;
     }
 
@@ -277,7 +308,7 @@
       if (!box) return;
       const scale = clamp(scaleIn(box, insets, fraction, pad), .23, cap);
       forceFit = false;
-      aim({ x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2, scale }, animated);
+      aim(placed((box.left + box.right) / 2, (box.top + box.bottom) / 2, scale), animated);
     }
 
     function setFocus(id, routes = new Map()) {
@@ -292,6 +323,7 @@
       schedule();
     }
 
+    const SKY_ALPHA = [.4, .5, .6, .7, .95];
     function setCorpus(entries, poolIds) {
       if (!entries) {
         if (sky && !motion.matches) skyExit = { ...sky, time: performance.now() };
@@ -299,10 +331,6 @@
         schedule();
         return;
       }
-      const tile = document.createElement("canvas");
-      tile.width = tile.height = skyRadius * 2;
-      const ink = tile.getContext("2d");
-      ink.fillStyle = "#c6aaff";
       const dots = [];
       const byId = new Map();
       function unit(i) { return (Math.imul(i ^ (i >>> 13), 0x5bd1e995) >>> 0) / 4294967296; }
@@ -310,14 +338,15 @@
         if (poolIds.has(id)) continue;
         const r = skyRadius * (.12 + .86 * unit(id + 37) ** .72);
         const angle = (id % 5) * Math.PI * .4 + r * .0068 + (unit(id * 17 + 901) - .5) * (2 - r / skyRadius);
-        const dot = { id, title, x: r * Math.cos(angle), y: r * Math.sin(angle) * .56 };
+        const dot = { id, title, x: r * Math.cos(angle), y: r * Math.sin(angle) * .42, spark: id % 79 === 0, layer: 0 };
+        dot.layer = dot.spark ? 4 : id % 7 < 2 ? 0 : id % 7 < 4 ? 1 : id % 7 < 6 ? 2 : 3;
         dots.push(dot);
         byId.set(id, dot);
-        const size = id % 79 === 0 ? 2.6 : 1.65;
-        ink.globalAlpha = id % 79 === 0 ? .53 : .14 + (id % 7) * .025;
-        ink.fillRect(skyRadius + dot.x, skyRadius + dot.y, size, size);
       }
-      sky = { tile, byId, dots: d3.quadtree(dots, node => node.x, node => node.y), start: performance.now() };
+      // one fill style per brightness: a frame is five batches of squares, not thousands of style changes
+      const layers = [[], [], [], [], []];
+      for (const dot of dots) layers[dot.layer].push(dot);
+      sky = { byId, layers, dots: d3.quadtree(dots, node => node.x, node => node.y), start: performance.now() };
       skyExit = null;
       schedule();
     }
@@ -325,14 +354,29 @@
     function paintCorpus(now) {
       const cloud = sky ?? skyExit;
       if (!cloud) return;
-      const fade = sky ? (motion.matches ? 1 : clamp((now - sky.start) / 540, 0, 1))
-        : 1 - clamp((now - skyExit.time) / 880, 0, 1);
-      if (!fade && !sky) { skyExit = null; return; }
-      const origin = projection({ x: 0, y: 0 });
-      const spread = sky ? 1 : 1 + (1 - fade) * .18;
-      const radius = skyRadius * camera.scale * spread;
-      ctx.globalAlpha = fade;
-      ctx.drawImage(cloud.tile, origin.x - radius, origin.y - radius, radius * 2, radius * 2);
+      let alpha = 1, pull = 0;
+      if (sky) alpha = motion.matches ? 1 : clamp((now - sky.start) / 540, 0, 1);
+      else {
+        const p = clamp((now - skyExit.time) / 1500, 0, 1);
+        if (p >= 1) { skyExit = null; return; }
+        alpha = 1 - p * p;
+        pull = p * p * (3 - 2 * p) * .94;   // the dots the search set aside drain toward the pool in the middle
+      }
+      const scale = camera.scale;
+      const ox = cx() - camera.x * scale, oy = cy() - camera.y * scale;
+      const grow = clamp(Math.sqrt(scale / .6), 1, 1.7);   // a dot keeps a readable size at every zoom
+      const dim = clamp(1.3 - scale * .5, .3, 1);   // and fades once the camera is in among the passages, so the pool in front of it reads
+      const keep = 1 - pull;
+      ctx.fillStyle = "#cdb6ff";
+      for (let i = 0; i < cloud.layers.length; i++) {
+        ctx.globalAlpha = alpha * dim * SKY_ALPHA[i];
+        const s = (i === 4 ? 4.2 : 2.7) * grow, half = s / 2;
+        const layer = cloud.layers[i];
+        for (let j = 0; j < layer.length; j++) {
+          const dot = layer[j];
+          ctx.fillRect(ox + dot.x * keep * scale - half, oy + dot.y * keep * scale - half, s, s);
+        }
+      }
       const dot = sky?.byId.get(hover?.id ?? selected?.id);
       if (dot) {
         const p = projection(dot);
@@ -413,25 +457,13 @@
     }
 
     const insets = { left: 0, right: 0, top: 0, bottom: 0 };
-    // The middle of the free region. The projection's centre eases there when the region changes, so a caption that grows or a
-    // panel that opens glides the graph over instead of shifting it in one step.
-    let ctr = null, lastCenter = 0;
+    // The canvas centre is fixed. The middle of the free region is an offset from it, and every camera frame (fit, close-up,
+    // locate) is placed so the group lands on that middle; a panel that opens or a caption that grows changes the frame, and the
+    // one follower glides there together with the zoom.
     const aimX = () => width * .5 + (insets.left - insets.right) / 2;
     const aimY = () => height * centerY + (insets.top - insets.bottom) / 2;
-    function cx() { return ctr ? ctr.x : aimX(); }
-    function cy() { return ctr ? ctr.y : aimY(); }
-    function centerStep(now) {   // true while the centre is still on its way
-      const dt = lastCenter ? Math.min(250, now - lastCenter) : 16;
-      lastCenter = now;
-      const tx = aimX(), ty = aimY();
-      if (!ctr || motion.matches) { ctr = { x: tx, y: ty }; return false; }
-      const dx = tx - ctr.x, dy = ty - ctr.y;
-      if (Math.abs(dx) < .3 && Math.abs(dy) < .3) { ctr.x = tx; ctr.y = ty; return false; }
-      const k = 1 - Math.exp(-dt / 170);
-      ctr.x += dx * k;
-      ctr.y += dy * k;
-      return true;
-    }
+    const cx = () => width * .5, cy = () => height * .5;
+    const placed = (x, y, scale) => ({ x: x - (aimX() - cx()) / scale, y: y - (aimY() - cy()) / scale, scale });   // the camera that puts the world point (x, y) on the free region's middle
     function setInsets(next) {
       for (const key of Object.keys(insets)) insets[key] = Math.max(0, Number(next?.[key]) || 0);
       schedule();
@@ -469,7 +501,6 @@
         lastTick = now;
         positions++;
       }
-      const centering = centerStep(now);
       const following = track && !destination ? followStep(now) : false;
       if (!hasFit) fit(false);
       if (destination) {
@@ -490,7 +521,7 @@
       const noting = overlay ? overlay(ctx, { project, width, height, curve, curvePoint, scale: camera.scale }, now) : false;
       // A big graph that has settled draws nothing more until something asks; a small one keeps its slow drift.
       const warm = !paused && (living || simulation.alpha() > simulation.alphaMin());
-      if (warm || centering || following || destination || departing.length || fading.length || skyExit || (sky && now - sky.start < 550) || now < enterUntil ||
+      if (warm || following || destination || departing.length || fading.length || skyExit || (sky && now - sky.start < 550) || now < enterUntil ||
           (signal && now - signal.start < 720 && !motion.matches) || noting || linkAnimating || (pulse && now - pulse.start < pulse.ms)) schedule();
     }
 
@@ -896,7 +927,7 @@
       return { x: event.clientX - r.left, y: event.clientY - r.top };
     }
 
-    function setZoom(factor, point = { x: cx(), y: cy() }) {
+    function setZoom(factor, point = { x: aimX(), y: aimY() }) {
       const next = clamp(camera.scale * factor, .19, 6);
       const dx = point.x - cx(), dy = point.y - cy();
       forceFit = false;
@@ -1001,6 +1032,7 @@
 
     return {
       show, setFocus, setSignal, setCorpus, setLinkTypes, setInsets, locate, pin, isPinned, fit, closeup, choose, scales, follow, setOverlay, setLook, setQuiet, flash, project,
+      view: () => ({ x: camera.x, y: camera.y, scale: camera.scale, cx: cx(), cy: cy(), aimX: aimX(), aimY: aimY(), insets: { ...insets } }),   // read-only: where the camera is (for tests)
       pause: value => { paused = value; schedule(); },
     };
   }

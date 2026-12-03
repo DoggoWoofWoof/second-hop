@@ -339,6 +339,41 @@
         }
         continue;
       }
+      if (item.type === "walk") {   // one dot runs along one link, from the passage that lends it (or the question) to the passage it reaches
+        const a = typeof item.from === "function" ? item.from() : api.project(item.from);
+        const b = api.project(item.to);
+        if (!a || !b) continue;
+        const raw = still ? 1e9 : now - item.t - (item.delay || 0), dur = item.dur || 760;
+        if (raw < 0) { busy = true; continue; }
+        const mid = api.curve(a, b, item.slot || 0, item.slots || 1);
+        const run = clamp(raw / dur, 0, 1), head = ease(run), launch = clamp(raw / 380, 0, 1), land = clamp((raw - dur) / 640, 0, 1);
+        if (launch < 1) {   // a ring leaves the passage that lends the link
+          ctx.strokeStyle = item.color; ctx.lineWidth = 1.6; ctx.globalAlpha = (1 - launch) * .8;
+          ctx.beginPath(); ctx.arc(a.x, a.y, 5 + 17 * easeOut(launch), 0, 6.2832); ctx.stroke();
+        }
+        if (land < 1) {
+          const start = Math.max(0, head - .42), tail = (run < 1 ? 1 : 1 - land) * .9;   // a tail that follows the dot, and fades once it lands
+          ctx.strokeStyle = item.color; ctx.lineWidth = 3.2; ctx.setLineDash([]);
+          for (let k = 0; k < 10; k++) {
+            const p0 = api.curvePoint(a, mid, b, start + (head - start) * k / 10), p1 = api.curvePoint(a, mid, b, start + (head - start) * (k + 1) / 10);
+            ctx.globalAlpha = tail * (k + 1) / 10;
+            ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+          }
+          if (run < 1) {
+            const tip = api.curvePoint(a, mid, b, head);
+            ctx.fillStyle = item.color; ctx.globalAlpha = .28; ctx.beginPath(); ctx.arc(tip.x, tip.y, 9, 0, 6.2832); ctx.fill();
+            ctx.fillStyle = "#fff6e6"; ctx.globalAlpha = 1; ctx.beginPath(); ctx.arc(tip.x, tip.y, 3.8, 0, 6.2832); ctx.fill();
+          } else {   // it landed: a burst where the passage joins
+            ctx.strokeStyle = item.burst || item.color; ctx.lineWidth = 2.2; ctx.globalAlpha = (1 - land) * .9;
+            ctx.beginPath(); ctx.arc(b.x, b.y, 6 + 24 * easeOut(land), 0, 6.2832); ctx.stroke();
+            ctx.fillStyle = item.burst || item.color; ctx.globalAlpha = (1 - land) * .32;
+            ctx.beginPath(); ctx.arc(b.x, b.y, 10 * (1 - land) + 3, 0, 6.2832); ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        }
+        if (raw < dur + 640) busy = true;
+        continue;
+      }
       const p = api.project(item.id);
       if (!p) continue;
       if (item.type === "card") {   // the recorded inputs of one passage, as bars that grow beside it
@@ -428,14 +463,15 @@
       if (roomy.matches) {
         const beside = Math.max(toolsLeft, footShown ? Math.max(0, foot.right - field.left + 18) : 0);
         // two free regions: the whole width above the caption (the graph sits centred in the window), or beside the caption
-        // (taller). The centred one is kept unless the other is half as big again, and a step keeps its pick, so the graph
-        // never swings from one side to the other while the words change.
+        // (taller). The centred band is the rule; the group goes beside the caption only when the band is too short to read a
+        // graph in (a wide, low window), and a step keeps its pick, so the graph never swings from one side to the other
+        // while the words change.
         const candidates = [{ ...base, bottom: Math.max(below, tools) }, { ...base, left: beside, bottom: tools }];
-        if (viewSpec) {
-          const size = scene.scales(viewSpec.ids, candidates, viewSpec.fraction, viewSpec.pad);
-          if (regionPick == null) regionPick = size[1] > size[0] * 1.5 ? 1 : 0;
-          else if (size[1 - regionPick] > size[regionPick] * 1.5) regionPick = 1 - regionPick;
-        } else regionPick = 0;
+        const spec = viewSpec ?? { ids: null };   // a close-up, or the whole graph
+        const size = scene.scales(spec.ids, candidates, spec.fraction, spec.pad);
+        const band = field.height - base.top - candidates[0].bottom;
+        if (regionPick == null) regionPick = band < 230 && size[1] > size[0] * 1.2 ? 1 : 0;
+        else if (regionPick === 0 && band < 150 && size[1] > size[0]) regionPick = 1;
         next = candidates[regionPick];
       } else {
         const sheet = !chart.hidden && view === "side" ? chart.getBoundingClientRect().bottom - field.top + 6 : 0;
@@ -613,60 +649,82 @@
     return best ? { edge: best, from: best.a.id, to: best.b.id, brought: false } : null;
   }
 
-  // ---------- the pool: the search hits first, then the links' hop waves, with the count running
+  // ---------- the pool, built in the open. The search sets almost everything aside (the sky drains into the pool and the best hits
+  // light up in rank order), then each hop of links walks out from the passages already in and brings in the few it reaches.
+  // Every walk drawn is a recorded step of the expansion (data.expansion: from, kind of link, hop); a passage the search
+  // already held is not new, so only the others count as joining.
   const poolValues = data => new Map(data.graph.nodes.map(node => [node.id, data.seedIds.has(node.id) ? 1 : node.base ? .35 : 0]));
   const baseSize = data => data.graph.nodes.filter(node => node.base).length;
   const baseGolds = data => data.graph.nodes.filter(node => node.base && node.supporting).length;
-  function poolBase(f) {
+  const HOP_STEPS = 4;   // one step a hop; a deeper walk is folded into the last step
+  const hopSteps = f => Math.min(HOP_STEPS, Math.max(1, f.hops));
+  function hopWaves(data) {   // [hop 1's newcomers, hop 2's, ...], each as the link that brought it
+    const parts = kindsOf(data);
+    const waves = Array.from({ length: Math.max(1, data.construction.setting.hops) }, () => []);
+    for (const [key, [from, type, hop]] of Object.entries(data.expansion)) {
+      const id = Number(key), node = data.byId.get(id), edge = data.edges.get(TD.edgeKey(from, id));
+      if (!node || node.base || !edge || !edge.types.includes(parts[type]) || !waves[hop - 1]) continue;
+      waves[hop - 1].push({ edge, from, id, kind: parts[type], slot: edge.types.indexOf(parts[type]), slots: edge.types.length });
+    }
+    return waves;
+  }
+  function poolShrink(f) {
     const { data } = R();
     const base = baseSize(data);
-    scene.setSignal({ values: poolValues(data), paths: [], focus: null });
+    const hits = data.graph.nodes.filter(node => node.base).sort((x, y) => x.base - y.base);
+    const values = new Map(data.graph.nodes.map(node => [node.id, 0]));
+    const light = k => {   // the best hits light up in order of rank, while the corpus drains in
+      const upto = Math.ceil(hits.length * k / 8);
+      for (let j = 0; j < upto; j++) values.set(hits[j].id, data.seedIds.has(hits[j].id) ? 1 : .35);
+      scene.setSignal({ values: new Map(values), paths: [], focus: null });
+    };
+    scene.setSignal({ values: new Map(values), paths: [], focus: null });
+    for (let k = 1; k <= 8; k++) later(300 + k * 170, () => light(k));
     stat(base, f.unit + " in the pool", f.corpus);
     found(baseGolds(data), "in the " + base + " best search hits");
-    say("The search keeps its **" + base + " best hits** and sets the rest aside: **" + num(f.corpus) + " → " + base + "**.");
+    if (hits[0]) put({ type: "ring", id: hits[0].id, color: VIOLET, r: 13, label: mark(data, hits[0].id), sub: "best search hit", delay: 1800 });
+    say("The search keeps its **" + base + " best hits** and sets the other **" + num(f.corpus - base) + "** aside: **" + num(f.corpus) + " → " + base + "**." +
+      (f.hops > 0 ? " Their links come next." : ""));
   }
-  function poolWaves(f) {
+  function poolHop(f, i) {   // hop i: a dot leaves every passage that lends a link and runs to the passage it brings in
     const { data } = R();
-    const parts = kindsOf(data), base = baseSize(data), hops = data.construction.setting.hops;
-    const waves = Array.from({ length: hops }, () => []);
-    for (const [key, [from, type, hop]] of Object.entries(data.expansion)) {
-      const id = Number(key), edge = data.edges.get(TD.edgeKey(from, id));
-      if (edge && edge.types.includes(parts[type]) && waves[hop - 1]) waves[hop - 1].push({ edge, from, id, kind: parts[type], amount: 1 });
-    }
+    const waves = hopWaves(data), steps = hopSteps(f), last = i >= steps;
+    const earlier = waves.slice(0, i - 1).flat(), wave = waves.slice(i - 1, last ? waves.length : i).flat();
+    const base = baseSize(data), before = base + earlier.length, after = before + wave.length;
     const values = poolValues(data);
-    let pool = base, got = baseGolds(data);
+    for (const item of earlier) values.set(item.id, .78);
+    const golds0 = baseGolds(data) + earlier.filter(item => data.gold.has(item.id)).length;
     scene.setSignal({ values: new Map(values), paths: [], focus: null });
-    stat(base, f.unit + " in the pool", base);
-    found(got, "in the " + base + " best search hits");
-    say("The search hits are the start. Now each of them lends the pool its **links**: every hop adds the " + f.unit + " they reach.");
-    const gap = 2300;
-    waves.forEach((wave, i) => later(900 + i * gap, () => {
-      const paths = wave.slice().sort((a, b) => Number(b.edge.a.supporting || b.edge.b.supporting) - Number(a.edge.a.supporting || a.edge.b.supporting)).slice(0, 26);
-      for (const item of wave) values.set(item.id, .78);
-      const before = pool;
-      pool += wave.length;
-      const fresh = wave.filter(item => data.gold.has(item.id));
-      got += fresh.length;
-      scene.setSignal({ values: new Map(values), paths, focus: null });
-      stat(pool, f.unit + " in the pool", before);
-      found(got, "in the pool so far");
-      fresh.slice(0, 3).forEach((item, k) => put({ type: "ring", id: item.id, color: GOLD, r: 13, label: data.titles.get(item.id), sub: "answer · hop " + (i + 1), delay: 500 + k * 220 }));
-      fresh.slice(3).forEach((item, k) => put({ type: "ring", id: item.id, color: GOLD, r: 11, pulse: false, delay: 900 + k * 120 }));
-      const byKind = {};
-      for (const item of wave) byKind[item.kind] = (byKind[item.kind] ?? 0) + 1;
-      lit(Object.keys(byKind));
-      const said = Object.entries(byKind).sort((a, b) => b[1] - a[1]).map(([kind, n]) => "**" + num(n) + "** through " + chips(kind));
-      say("Hop " + (i + 1) + " of " + hops + ": " + (wave.length ? num(wave.length) + " more " + f.unit + " join, " + said.join(", ") + "." : "nothing new is reached."));
-    }));
-    later(900 + hops * gap, () => {
-      scene.setSignal(null);
-      lit(null);
-      annClear();
-      stat(f.pool, f.unit + " in the pool", pool);
-      found(f.goldsInPool, "in the pool");
-      say("**" + num(f.corpus) + " → " + num(f.pool) + ".** " + base + " search hits plus " + num(f.pool - base) + " linked in; **" + f.goldsInPool + " of the " + f.golds + "** " + noun(f) +
-        (f.goldsInPool === 1 ? " is" : " are") + " inside, against " + baseGolds(data) + " in the hits alone.");
-    });
+    stat(last ? f.pool : after, f.unit + " in the pool", before);
+    found(golds0, i === 1 ? "in the " + base + " best search hits" : "in the pool so far");
+    const byKind = {};
+    for (const item of wave) byKind[item.kind] = (byKind[item.kind] ?? 0) + 1;
+    lit(Object.keys(byKind));
+    const order = wave.slice().sort((x, y) => Number(data.gold.has(y.id)) - Number(data.gold.has(x.id)));   // the answers land first
+    const groups = Math.min(12, Math.max(1, order.length)), per = Math.ceil(order.length / groups), gap = 1700 / groups, run = 760;
+    let got = golds0, drawn = 0, labelled = 0;
+    for (let g = 0; g * per < order.length; g++) {
+      const group = order.slice(g * per, (g + 1) * per), start = 350 + g * gap;
+      for (const item of group) if (drawn++ < 36) put({ type: "walk", from: item.from, to: item.id, color: families[item.kind]?.color ?? GOLD, burst: data.gold.has(item.id) ? GOLD : null, slot: item.slot, slots: item.slots, delay: start, dur: run });
+      later(start + run, () => {
+        for (const item of group) values.set(item.id, .78);
+        scene.setSignal({ values: new Map(values), paths: [], focus: null });
+        const fresh = group.filter(item => data.gold.has(item.id));
+        for (const item of fresh) {
+          if (labelled++ < 3) put({ type: "ring", id: item.id, color: GOLD, r: 13, label: mark(data, item.id), sub: "answer · hop " + i, delay: 120 });
+          else put({ type: "ring", id: item.id, color: GOLD, r: 11, pulse: false, delay: 120 });
+        }
+        if (fresh.length) { got += fresh.length; found(got, "in the pool so far"); }
+      });
+    }
+    const said = Object.entries(byKind).sort((x, y) => y[1] - x[1]).map(([kind, n]) => "**" + num(n) + "** through " + chips(kind));
+    const answers = wave.filter(item => data.gold.has(item.id)).length;
+    const label = last && f.hops > i ? "Hops " + i + " to " + f.hops : "Hop " + i;
+    let words = "**" + label + " of " + f.hops + ".** " + (i === 1 ? "Every passage in the pool offers its links" : "The newcomers offer theirs in turn") + ", and a link to a passage the search missed brings it in. " +
+      (wave.length ? "**" + num(wave.length) + "** join, " + said.join(", ") + (answers ? "; **" + answers + "** of them " + (answers === 1 ? "is an answer" : "are answers") : "") + "." : "No link leads to a new passage.");
+    if (last) words += " **" + num(f.corpus) + " → " + num(f.pool) + ":** " + base + " search hits plus " + num(f.pool - base) + " linked in, and **" + f.goldsInPool + " of the " + f.golds + "** " + noun(f) +
+      (f.goldsInPool === 1 ? " is" : " are") + " inside, against " + baseGolds(data) + " in the hits alone.";
+    say(words);
   }
 
   // ---------- the thread: the answers the seeds never hold, and the chains of links that reach them. Every chain is the
@@ -1308,15 +1366,21 @@
           T.go(0, false);
           stat(f.corpus, f.unit + " in the corpus", 0);
           found(0, "nothing read yet");
+          const needed = f.gold.filter(g => g.inPool);   // where the answers hide among everything: a beacon on each, the first one named
+          needed.forEach((g, j) => put(j ? { type: "ring", id: g.id, color: GOLD, r: 8, pulse: false, faint: true, delay: 1100 + j * 110 } :
+            { type: "ring", id: g.id, color: GOLD, r: 15, label: "the " + f.golds + " " + noun(f), sub: "hidden among " + num(f.corpus), delay: 1000 }));
           say("This is the whole corpus: **" + num(f.corpus) + "** " + f.unit + ". Somewhere in it are the **" + f.golds + "** " + noun(f) + " the question needs, and reading every one is not an option.");
         },
         f => {
           T.go(0, false);
           const seeds = [...f.seedList].filter(s => s.rank).sort((a, b) => a.rank - b.rank);
           closeUp(f.seedList.map(s => s.id), .9, { x: 110, y: 64 });
-          f.seedList.forEach((s, i) => put({ type: "ring", id: s.id, color: VIOLET, r: 10, pulse: false, faint: true, delay: 250 + i * 70 }));
-          seeds.slice(0, 5).forEach((s, i) => put({ type: "num", id: s.id, n: s.rank, color: VIOLET, delay: 500 + i * 160 }));
-          if (seeds[0]) put({ type: "ring", id: seeds[0].id, color: VIOLET, r: 13, label: seeds[0].title, sub: "closest to the question", delay: 600 });
+          f.seedList.forEach((s, i) => {   // the question's searches leave its pill and run to the seeds, which light up as they arrive
+            put({ type: "walk", from: qPoint, to: s.id, color: VIOLET, delay: 120 + i * 110, dur: 900 });
+            put({ type: "ring", id: s.id, color: VIOLET, r: 10, pulse: false, faint: true, delay: 1000 + i * 110 });
+          });
+          seeds.slice(0, 5).forEach((s, i) => put({ type: "num", id: s.id, n: s.rank, color: VIOLET, delay: 1200 + i * 160 }));
+          if (seeds[0]) put({ type: "ring", id: seeds[0].id, color: VIOLET, r: 13, label: seeds[0].title, sub: "closest to the question", delay: 1300 });
           stat(f.seeds, "search seeds", 0);
           found(f.gold.filter(g => g.seed).length, "in the " + f.seeds + " search seeds");
           say("Two searches read the question, one for **meaning** and one for **words**. Their best hits, the **" + f.seeds + " seeds**, light up.");
@@ -1325,10 +1389,11 @@
     },
     {
       id: "pool", name: "Build the pool", page: "haystack", view: "graph",
+      count: f => 1 + hopSteps(f),   // the shrink, then one walk step a hop
       setup(f) { setView("graph"); allLinks(); openDrawer(false, true); refit(); },
       steps: [
-        f => { T.go(1, false); poolBase(f); },
-        f => { T.go(1, false); poolWaves(f); },
+        f => { T.go(1, false); poolShrink(f); },
+        ...Array.from({ length: HOP_STEPS }, (_, k) => f => { T.go(1, false); poolHop(f, k + 1); }),
       ],
     },
     {
@@ -1985,13 +2050,25 @@
     });
   }
   function scrollFor(c, s) { return storyTop() + offs[c] + s * unit + 2; }
+  // One lock for every step taken by hand. Each click used to start its own 1.1 s lock, so with quick clicks the first lock let
+  // go while the page was still gliding to a later step, the scroll position was read as an earlier step, and the stage went
+  // back through it. Now only the last click's lock counts, and it lets go once the page has actually arrived.
+  let lockTimer = 0, lockTop = 0, lockTries = 0;
+  function release() {
+    if (!motion.matches && lockTries++ < 8 && Math.abs(scrollY - lockTop) > 3 && scrollY + innerHeight < document.documentElement.scrollHeight - 3) { lockTimer = setTimeout(release, 160); return; }
+    locked = false;
+    onScroll();
+  }
   function goto(c, s = 0) {
     c = clamp(c, 0, BEATS.length - 1);
     s = clamp(s, 0, count(c) - 1);
     locked = true;
     enter(c, s, true);
-    scrollTo({ top: scrollFor(c, s), behavior: motion.matches ? "auto" : "smooth" });
-    setTimeout(() => { locked = false; onScroll(); }, motion.matches ? 60 : 1100);
+    lockTop = scrollFor(c, s);
+    lockTries = 0;
+    scrollTo({ top: lockTop, behavior: motion.matches ? "auto" : "smooth" });
+    clearTimeout(lockTimer);
+    lockTimer = setTimeout(release, motion.matches ? 60 : 900);
   }
   function stepBy(d) {
     if (curC < 0) return;   // still on the landing: the step buttons are hidden there
@@ -2074,6 +2151,7 @@
     if (newChapter) beat.setup(facts);
     reset();
     beat.steps[Math.min(s, beat.steps.length - 1)](facts);
+    footTop = Infinity;   // the caption now holds this step's words: its room is read from them, not from the step before (the old, taller caption would leave the group off-centre)
     if (!foundState.touched) foundHide();
     if (boardPanel.reveal && !(beat.id === "board" && s === 0)) boardPanel.reveal = null;
     if (beat.id === "board" && s === 1 && boardPanel.reveal && !newChapter) { const go = boardPanel.reveal; boardPanel.reveal = null; chart.replaceChildren(); void go; boardPanel(facts, false); }
