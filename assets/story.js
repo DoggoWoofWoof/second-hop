@@ -213,7 +213,9 @@
   // the recorded inputs of one passage: a header, then either a bar a row that grows from the middle (the average of the
   // retrieved passages) or, for a block of many numbers, a strip of cells that sweeps across
   const CARD_W = 270, STRIP_COLS = 32;
-  const cardH = item => 40 + (item.strip ? Math.ceil(item.strip.length / STRIP_COLS) * 12 + 16 : item.rows.length * 21);
+  const FOOT_H = 52;   // the reader key under a removal card: a gap and two lines (cardH adds FOOT_H - 8)
+  const cardH = item => 40 + (item.strip ? Math.ceil(item.strip.length / STRIP_COLS) * 12 + 16 : item.rows.length * 21) + (item.foot ? FOOT_H - 8 : 0);
+  const READERS = [["MLP", "a passage’s own inputs only"], ["GNN", "own inputs + its neighbours"]];
   function card_(ctx, x, y, m, item, alpha, age) {
     rr(ctx, x, y, m.w, m.h, 10);
     ctx.globalAlpha = alpha * .96; ctx.fillStyle = INK; ctx.fill();
@@ -253,6 +255,13 @@
       }
       ctx.fillStyle = TEXT; ctx.font = MONO; ctx.textAlign = "right"; ctx.fillText(row.text ?? sgn(row.z, 1), x + m.w - 10, yy + 11); ctx.textAlign = "left";
     });
+    if (item.foot) {   // a key under the rows: what each reader tag means
+      item.foot.forEach(([tag, words], i) => {
+        const yy = y + 44 + item.rows.length * 21 + 8 + i * 14;
+        ctx.globalAlpha = alpha * .9; ctx.font = MONO; ctx.fillStyle = TEXT; ctx.fillText(tag, x + 11, yy + 9);
+        ctx.fillStyle = MUTED; ctx.fillText(words, x + 11 + ctx.measureText(tag + "  ").width, yy + 9);
+      });
+    }
     ctx.globalAlpha = 1;
   }
   // a card never sits on the graph: it takes the column the camera left free (right of the group, or above it on a narrow field)
@@ -389,6 +398,7 @@
   // the group is ever framed under a rectangle, and annotation labels are kept off them too.
   const footEl = document.querySelector(".stage-foot");
   let userCam = false;   // the visitor dragged or zoomed: the camera is theirs until the next step
+  let footTop = Infinity;   // the highest the caption has reached in this step
   function setInsets(ids) {
     const fieldEl = by("scene-field");
     if (!fieldEl || !fieldEl.offsetWidth) return;
@@ -412,11 +422,21 @@
     const base = { left: toolsLeft, right, top, bottom: 0 };
     let next = base;
     if (!drawerOn || wide.matches) {
-      const below = footShown ? Math.max(0, field.bottom - foot.top + 10) : 0;
+      // within a step the caption only ever takes more room, never gives it back: the graph is not pushed up and down as the words change
+      if (footShown) footTop = Math.min(footTop, foot.top);
+      const below = footShown ? Math.max(0, field.bottom - footTop + 10) : 0;
       if (roomy.matches) {
         const beside = Math.max(toolsLeft, footShown ? Math.max(0, foot.right - field.left + 18) : 0);
+        // two free regions: the whole width above the caption (the graph sits centred in the window), or beside the caption
+        // (taller). The centred one is kept unless the other is half as big again, and a step keeps its pick, so the graph
+        // never swings from one side to the other while the words change.
         const candidates = [{ ...base, bottom: Math.max(below, tools) }, { ...base, left: beside, bottom: tools }];
-        next = scene.choose(viewSpec ? viewSpec.ids : null, candidates, viewSpec ? viewSpec.fraction : 1, viewSpec ? viewSpec.pad : undefined);
+        if (viewSpec) {
+          const size = scene.scales(viewSpec.ids, candidates, viewSpec.fraction, viewSpec.pad);
+          if (regionPick == null) regionPick = size[1] > size[0] * 1.5 ? 1 : 0;
+          else if (size[1 - regionPick] > size[regionPick] * 1.5) regionPick = 1 - regionPick;
+        } else regionPick = 0;
+        next = candidates[regionPick];
       } else {
         const sheet = !chart.hidden && view === "side" ? chart.getBoundingClientRect().bottom - field.top + 6 : 0;
         next = { ...base, top: Math.max(top, sheet), bottom: below };
@@ -432,24 +452,24 @@
     ann.reserved = [rectIn(footEl, field, 2), rectIn(pillEl, field), rectIn(chart, field, 0), drawerOn ? rectIn(drawer, field, 0) : null,
       rectIn(document.querySelector(".scene-tools"), field), rectIn(by("rail"), field)].filter(Boolean);
   }
-  // The graph's layout keeps relaxing for a couple of seconds after a view changes, so the frame is refitted in stages;
-  // the moment the visitor drags or zooms, the refits stop and the camera is theirs.
-  let fitTimers = [], viewSpec = null;
-  function stopFits() { for (const id of fitTimers) clearTimeout(id); fitTimers = []; }
-  function applyView(animated) {
+  // The camera is one follower inside the scene: this file says what to keep in view (a group, or the whole graph) and in
+  // which free region, and the scene eases there once, keeps the group framed as the layout settles, and never cuts back
+  // and forth. The moment the visitor drags or zooms, the follower stops and the camera is theirs.
+  let viewSpec = null, regionPick = null, settleTimer = 0;
+  function applyView(snap = false) {
     setInsets();
-    if (viewSpec) scene.closeup(viewSpec.ids, viewSpec.fraction, animated, viewSpec.pad);
-    else scene.fit(animated);
+    scene.follow(viewSpec ? { ids: viewSpec.ids, fraction: viewSpec.fraction, pad: viewSpec.pad } : { fit: true }, snap);
   }
   function refit(animated = true) {
-    stopFits();
     userCam = false;
-    const stages = motion.matches || !animated ? [40, 900] : [40, 1000, 2400, 4200];
-    stages.forEach(ms => fitTimers.push(setTimeout(() => applyView(animated && !motion.matches), ms)));
+    regionPick = null;   // a new step may pick its free region again; within a step the pick holds
+    applyView(!animated || motion.matches);
+    clearTimeout(settleTimer);   // once more after the words and panels have taken their sizes
+    settleTimer = setTimeout(() => { if (!userCam) applyView(); }, 160);
   }
-  // zoom to a group of passages with room for their labels; the staged refits keep them framed as the layout settles
+  // zoom to a group of passages with room for their labels; the follower keeps them framed as the layout settles
   function closeUp(ids, fraction = .9, pad = { x: 84, y: 60 }, card = null) { viewSpec = { ids, fraction, pad, card }; refit(true); }
-  const takeCamera = () => { userCam = true; stopFits(); };
+  const takeCamera = () => { userCam = true; clearTimeout(settleTimer); scene.follow(null); };
   for (const type of ["pointerdown", "wheel", "touchstart"]) by("scene-field").addEventListener(type, takeCamera, { passive: true });
   // dragging the graph fades the caption away so the whole picture can be looked at; it returns when the pointer lifts
   by("scene-field").addEventListener("pointerdown", () => { stageEl.classList.add("is-grabbing"); });
@@ -458,7 +478,7 @@
   let footTick = 0;
   if ("ResizeObserver" in window) new ResizeObserver(() => {
     cancelAnimationFrame(footTick);
-    footTick = requestAnimationFrame(() => { if (!userCam && curC >= 0) applyView(true); else setInsets(); });
+    footTick = requestAnimationFrame(() => { if (!userCam && curC >= 0) applyView(); else setInsets(); });
   }).observe(footEl);
   // Focus: hide the words and keep the graph. The chapter name, steps and Next stay.
   const focusBtn = by("graph-focus");
@@ -486,7 +506,7 @@
   });
   by("graph-open-passage").addEventListener("click", () => openDrawer(true));
   openDrawer(false, true);
-  scene.setLook({ alpha: 1.8, width: 1.4 });   // the links read at a glance; the explorer's own look is the default
+  scene.setLook({ alpha: 1.8, width: 1.4, center: .5, calm: true });   // the links read at a glance; the graph sits in the middle of its free region and, once laid out, holds still (the explorer's own look is the default)
 
   function setView(view) {
     stageBody.dataset.view = view;
@@ -1018,9 +1038,10 @@
     if (g.worst.d >= 3) {
       const also = g.rows.filter(r => r !== g.worst && r.d >= 3).length;
       const twin = o.rows.find(r => r.nd.id === g.worst.nd.id);
-      return "Without **" + name + "**, **" + esc(g.worst.nd.title) + "** falls from **" + place(g.worst.from) + "** to **" + place(g.worst.to) + "** in the " + who +
+      return "Without **" + name + "**, **" + esc(g.worst.nd.title) + "** falls from **" + place(g.worst.from) + "** to **" + place(g.worst.to) + "** in the " + who + "’s ranking" +
         (also ? ", and " + plural(also, "other answer") + (also === 1 ? " falls" : " fall") + " too" : "") +
-        (twin ? " (" + MODEL[w.other] + ": " + shift(twin) + ")" : "") + ".";
+        (twin ? " (" + MODEL[w.other] + ": " + shift(twin) + ")" : "") + "." +
+        (w.lead === "mlp" && twin && twin.d <= 1 ? " The GNN also reads its neighbours, which can cover for a hidden input." : "");
     }
     if (g.best.d <= -3) return "Without **" + name + "** no answer falls far in the " + who + ", and **" + esc(g.best.nd.title) + "** even climbs from " + place(g.best.from) + " to " + place(g.best.to) + ": here that input pulled the other way.";
     return g.big === 0 ? "Without **" + name + "** no answer moves at all, in the MLP or the GNN: the other inputs say the same thing, so it is covered here."
@@ -1039,11 +1060,14 @@
     const tests = keys.map(key => ({ key, name: T.blocks[key][0], w: withoutInput(data, ins, golds, key) })).filter(t => t.w);
     if (!tests.length) return;
     annClear(); scene.flash(null); lit(null);
-    closeUp(golds.map(n => n.id), .92, { x: 92, y: 50 }, { w: CARD_W, h: 40 + tests.length * 21 });   // the answers, wherever they sit
+    // the step's frame already holds the answers (featuresStep put them in it): the card changes, the camera does not move
+    const cardSpec = { w: CARD_W, h: 40 + tests.length * 21 + FOOT_H - 8 };
+    if (viewSpec && userCam) { viewSpec.card = cardSpec; setInsets(); }
+    else closeUp(viewSpec ? viewSpec.ids : golds.map(n => n.id), .92, { x: 92, y: 50 }, cardSpec);
     const top = tests.reduce((a, b) => (peak(b.w).big > peak(a.w).big ? b : a));
     const max = Math.max(1, ...tests.map(t => peak(t.w).big));
     const anchor = peak(top.w).worst.d >= 3 ? peak(top.w).worst.nd : golds[0];
-    put({ type: "card", id: anchor.id, noLeader: true, title: "Without this group", sub: "biggest move of any answer", color: GOLD, dur: 900, delay: 100,
+    put({ type: "card", id: anchor.id, noLeader: true, title: "Without this group", sub: "biggest move of any answer", color: GOLD, dur: 900, delay: 100, foot: READERS,
       rows: tests.map(t => ({ name: t.name, frac: peak(t.w).big / max, neg: peak(t.w).worst.d < -peak(t.w).best.d, text: moveText(peak(t.w)), tag: peak(t.w).big ? MODEL[t.w.lead] : null })) });
     worstRing(top.w, top.name);
     if (peak(top.w).big < 3) say("Hide any of **" + tests.map(t => t.name).join("**, **") + "**, one at a time, and no answer moves more than " + plural(peak(top.w).big, "place") + " in the MLP or the GNN: the other inputs cover for them in this question.");
@@ -1057,7 +1081,7 @@
     const { data } = R();
     const mine = token;
     const cand = pickCandidate(f, data);
-    say((k === 0 ? "The model is always given every input, in four groups; afterwards each is hidden once to see what it buys. " : "") + GROUPS[k][2]);
+    say((k === 0 ? "Both readers get every input, in four groups: the **MLP** scores each passage from its own inputs alone, the **GNN** adds what its neighbours say. Afterwards each input is hidden once to see what it buys. " : "") + GROUPS[k][2]);
     if (!cand) return;
     T.select(cand.id, {});
     const chain = chainOf(data, cand.id);
@@ -1066,7 +1090,8 @@
     const byRank = f.seedList.filter(s => s.rank).sort((a, b) => a.rank - b.rank).slice(0, 4).map(s => s.id);
     const nearest = f.seedList.map(s => ({ id: s.id, d: dist.get(s.id) })).filter(x => x.d > 0).sort((a, b) => a.d - b.d).slice(0, 3).map(x => x.id);
     const around = [...new Set([...byRank, ...nearest])];
-    closeUp([...chain, ...around], .92, { x: 92, y: 50 }, { w: CARD_W, h: 103 });
+    // one frame for the whole step: the chain, the seeds it reads, and the answers its removal tests end on
+    closeUp([...new Set([...chain, ...around, ...goldNodes(data).map(n => n.id)])], .92, { x: 92, y: 50 }, { w: CARD_W, h: 103 });
     T.details().then(ins => {
       if (mine !== token) return;
       const keys = GROUPS[k][1].filter(key => ins.blocks[key]);
@@ -1085,8 +1110,8 @@
     const mine = token;
     const golds = goldNodes(data).sort((a, b) => data.ranks.gnn.positions[a.row] - data.ranks.gnn.positions[b.row]);
     const cap = by("scene-field").offsetWidth < 640 ? 5 : 10;
-    say("The model is always given every input. To see what each is worth, hide one at a time, let the same checkpoint rerank the same pool, and watch the answers. Both readers are tested, the MLP and the GNN; each row names the one it moves more. Recorded tests: nothing is retrained.");
-    closeUp(golds.map(n => n.id), .92, { x: 92, y: 50 }, { w: CARD_W, h: 40 + cap * 21 });
+    say("Both readers get every input. The **MLP** scores each passage from its own inputs alone; the **GNN** starts from that score and adds a correction read from its neighbours. Hide one input at a time on the same checkpoint and pool: each row names the reader it moves more. Recorded, nothing retrained.");
+    closeUp(golds.map(n => n.id), .92, { x: 92, y: 50 }, { w: CARD_W, h: 40 + cap * 21 + FOOT_H - 8 });
     T.details().then(ins => { if (mine === token) worth(ins); }).catch(() => { if (mine === token) say("The input breakdown could not be loaded."); });
 
     function badges(ranks) {   // every answer wears its rank under the removal test
@@ -1105,7 +1130,7 @@
         .filter(it => it.w).sort((a, b) => peak(b.w).mean - peak(a.w).mean).slice(0, cap).sort((a, b) => a.group - b.group || peak(b.w).mean - peak(a.w).mean);
       if (!items.length || !golds.length) { say("This run records no removal tests."); return; }
       const max = Math.max(1e-9, ...items.map(it => Math.abs(peak(it.w).mean)));
-      const card = put({ type: "card", id: golds[0].id, noLeader: true, title: "Without one input", sub: "change in the answers’ average rank", hl: null, color: GOLD, dur: 1500, delay: 250,
+      const card = put({ type: "card", id: golds[0].id, noLeader: true, title: "Without one input", sub: "change in answers’ average rank", hl: null, color: GOLD, dur: 1500, delay: 250, foot: READERS,
         rows: items.map(it => ({ name: it.name, frac: Math.abs(peak(it.w).mean) / max, neg: peak(it.w).mean < 0, text: sgn(peak(it.w).mean, 1), tag: MODEL[it.w.lead] })) });
       found(full.top5, "GNN top five, every input");
       badges(data.ranks.gnn);
@@ -2042,6 +2067,7 @@
     token++;
     clearTimers();
     chrome();
+    footTop = Infinity;   // a new step: the caption's room is read afresh
     if (c !== BEATS.length - 1) hold = null;
     if (!facts || stage.mode() !== "trained") { setView("graph"); annClear(); foundHide(); say("Loading the trained run…"); return; }
     const beat = BEATS[c];

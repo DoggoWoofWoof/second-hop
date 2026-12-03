@@ -48,6 +48,10 @@
     let width = 0, height = 0, frame = 0, clock = 0, lastTick = 0, lastPaint = 0;
     let camera = { x: 0, y: 0, scale: 1 };
     let destination = null;
+    let track = null;                        // the story's camera: a group to keep framed ({ ids, fraction, pad, cap }) or the whole graph ({ fit: true })
+    let goal = null, lastFollow = 0;         // the frame the follower is easing toward, and the clock of its last step
+    let calm = false;                        // the layout settles and then stays still (the story turns this on)
+    let centerY = .53;                       // where the middle of the free region sits, as a fraction of its height
     let hasFit = false;
     let paused = motion.matches;
     let panTouch = false;
@@ -82,7 +86,7 @@
       if (fresh) {
         layout.clear();
         nodes = links = departing = fading = [];
-        selected = signal = hover = destination = sky = skyExit = linkTypes = null;
+        selected = signal = hover = destination = sky = skyExit = linkTypes = goal = null;
         camera = { x: 0, y: 0, scale: 1 };
         hasFit = false;
         forceFit = true;
@@ -132,7 +136,7 @@
       pullX.strength(shrunk ? .11 : .046);
       pullY.strength(shrunk ? .13 : .063);
       charge.strength(n > 1200 ? -11 : shrunk ? -16 : -24);
-      simulation.alphaTarget(n <= LIVE_MAX ? .07 : 0);   // a big graph settles; a small one keeps its slow drift
+      simulation.alphaTarget(n <= LIVE_MAX && !calm ? .07 : 0);   // a big graph settles; a small one keeps its slow drift unless the story asked for calm
       // A big graph is laid out more coarsely and for fewer steps: its many-body force is most of a step's cost, and dots this small never touch.
       const big = n > 900;
       charge.theta(big ? 1.9 : .9).distanceMax(big ? 150 : 195);
@@ -145,13 +149,10 @@
       schedule();
     }
 
-    function fit(animated = true, pad = { x: 28, y: 42 }) {
-      if (!width || !height || !nodes.length) return;
-      if (sky) {
-        aim({ x: 0, y: 0, scale: Math.min((width - insets.left - insets.right - 2 * pad.x) / 1180, (height - insets.top - insets.bottom - 2 * pad.y) / 815) }, animated);
-        hasFit = true;
-        return;
-      }
+    // the camera that holds every node (or the corpus) in the free part of the window
+    function fitFrame(pad = { x: 28, y: 42 }) {
+      if (!width || !height || !nodes.length) return null;
+      if (sky) return { x: 0, y: 0, scale: Math.min((width - insets.left - insets.right - 2 * pad.x) / 1180, (height - insets.top - insets.bottom - 2 * pad.y) / 815) };
       let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
       for (const node of nodes) {
         left = Math.min(left, node.x);
@@ -160,11 +161,19 @@
         bottom = Math.max(bottom, node.y);
       }
       const scale = clamp(Math.min((width - insets.left - insets.right - 2 * pad.x) / Math.max(45, right - left), (height - insets.top - insets.bottom - 2 * pad.y) / Math.max(45, bottom - top)), .23, 4.2);
-      aim({ x: (left + right) / 2, y: (top + bottom) / 2, scale }, animated);
+      return { x: (left + right) / 2, y: (top + bottom) / 2, scale };
+    }
+
+    function fit(animated = true, pad) {
+      if (track) return;   // the story's follower owns the frame: it holds the same view as the graph changes
+      const frame = fitFrame(pad);
+      if (!frame) return;
+      aim(frame, animated);
       hasFit = true;
     }
 
     function aim(value, animated = true) {
+      track = goal = null;   // any other move of the camera ends the follower
       if (animated && !motion.matches) destination = { from: { ...camera }, to: value, start: performance.now() };
       else {
         camera = value;
@@ -210,6 +219,54 @@
         if (s > top) { top = s; best = inset; }
       }
       return best;
+    }
+
+    // The zoom each free region would give a group of passages (the story picks among them and keeps its pick for the step).
+    function scales(ids, candidates, fraction = 1, pad = { x: 28, y: 42 }) {
+      const box = boxOf(ids);
+      if (!box || !width || !height) return candidates.map(() => 1);
+      return candidates.map(inset => scaleIn(box, inset, fraction, pad));
+    }
+
+    // The follower. The story hands over what to keep in view; every frame the camera eases toward it (about a quarter of a
+    // second to arrive), the target moves only when the group has really moved or the free region changed, and the layout
+    // settling underneath is followed smoothly instead of in separate jumps.
+    function frameOf(spec) {
+      if (!spec || !width || !height) return null;
+      if (!spec.ids) return fitFrame(spec.pad);
+      const box = boxOf(spec.ids);
+      if (!box) return fitFrame(spec.pad);
+      return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2, scale: clamp(scaleIn(box, insets, spec.fraction ?? .9, spec.pad ?? { x: 70, y: 56 }), .23, spec.cap ?? 3.6) };
+    }
+    function follow(spec, snap = false) {
+      track = spec ? { ...spec } : null;
+      goal = null;
+      lastFollow = 0;
+      destination = null;
+      if (spec) {
+        forceFit = false;
+        const frame = snap || !hasFit ? frameOf(track) : null;
+        if (frame) { camera = { ...frame }; goal = frame; hasFit = true; }
+      }
+      schedule();
+    }
+    function followStep(now) {   // true while the camera is still on its way
+      const want = frameOf(track);
+      if (!want) return false;
+      if (!goal) goal = want;
+      else if (Math.hypot(want.x - goal.x, want.y - goal.y) * camera.scale > 16 || Math.abs(Math.log(want.scale / goal.scale)) > .035) goal = want;
+      const dt = lastFollow ? Math.min(250, now - lastFollow) : 16;
+      lastFollow = now;
+      const dx = goal.x - camera.x, dy = goal.y - camera.y, ds = Math.log(goal.scale / camera.scale);
+      if (Math.hypot(dx, dy) * camera.scale < .25 && Math.abs(ds) < .002) {
+        camera.x = goal.x; camera.y = goal.y; camera.scale = goal.scale;
+        return false;
+      }
+      const k = motion.matches ? 1 : 1 - Math.exp(-dt / 230);
+      camera.x += dx * k;
+      camera.y += dy * k;
+      camera.scale *= Math.exp(ds * k);
+      return true;
     }
 
     // Centre the camera on a few passages and zoom until they fill `fraction` of the free space, with room kept for labels
@@ -310,6 +367,12 @@
 
     function setLook(next) {
       look = { alpha: Math.max(.2, Number(next?.alpha) || 1), width: Math.max(.5, Number(next?.width) || 1) };
+      if (next && "center" in next) centerY = clamp(Number(next.center) || .53, .4, .6);
+      if (next && "calm" in next) {
+        calm = Boolean(next.calm);
+        simulation.alphaTarget(nodes.length <= LIVE_MAX && !calm ? .07 : 0);
+        if (calm) simulation.alpha(Math.max(.3, simulation.alpha()));   // settle from where it is
+      }
       schedule();
     }
 
@@ -350,8 +413,25 @@
     }
 
     const insets = { left: 0, right: 0, top: 0, bottom: 0 };
-    function cx() { return width * .5 + (insets.left - insets.right) / 2; }
-    function cy() { return height * .53 + (insets.top - insets.bottom) / 2; }
+    // The middle of the free region. The projection's centre eases there when the region changes, so a caption that grows or a
+    // panel that opens glides the graph over instead of shifting it in one step.
+    let ctr = null, lastCenter = 0;
+    const aimX = () => width * .5 + (insets.left - insets.right) / 2;
+    const aimY = () => height * centerY + (insets.top - insets.bottom) / 2;
+    function cx() { return ctr ? ctr.x : aimX(); }
+    function cy() { return ctr ? ctr.y : aimY(); }
+    function centerStep(now) {   // true while the centre is still on its way
+      const dt = lastCenter ? Math.min(250, now - lastCenter) : 16;
+      lastCenter = now;
+      const tx = aimX(), ty = aimY();
+      if (!ctr || motion.matches) { ctr = { x: tx, y: ty }; return false; }
+      const dx = tx - ctr.x, dy = ty - ctr.y;
+      if (Math.abs(dx) < .3 && Math.abs(dy) < .3) { ctr.x = tx; ctr.y = ty; return false; }
+      const k = 1 - Math.exp(-dt / 170);
+      ctr.x += dx * k;
+      ctr.y += dy * k;
+      return true;
+    }
     function setInsets(next) {
       for (const key of Object.keys(insets)) insets[key] = Math.max(0, Number(next?.[key]) || 0);
       schedule();
@@ -382,13 +462,15 @@
         return;
       }
       lastPaint = now;
-      const living = nodes.length <= LIVE_MAX;
+      const living = nodes.length <= LIVE_MAX && !calm;
       const stepMs = nodes.length > 900 ? 44 : 15;
       if (!paused && (living || simulation.alpha() > simulation.alphaMin()) && now - lastTick >= stepMs) {
         simulation.tick();
         lastTick = now;
         positions++;
       }
+      const centering = centerStep(now);
+      const following = track && !destination ? followStep(now) : false;
       if (!hasFit) fit(false);
       if (destination) {
         const p = clamp((now - destination.start) / 480, 0, 1);
@@ -408,7 +490,7 @@
       const noting = overlay ? overlay(ctx, { project, width, height, curve, curvePoint, scale: camera.scale }, now) : false;
       // A big graph that has settled draws nothing more until something asks; a small one keeps its slow drift.
       const warm = !paused && (living || simulation.alpha() > simulation.alphaMin());
-      if (warm || destination || departing.length || fading.length || skyExit || (sky && now - sky.start < 550) || now < enterUntil ||
+      if (warm || centering || following || destination || departing.length || fading.length || skyExit || (sky && now - sky.start < 550) || now < enterUntil ||
           (signal && now - signal.start < 720 && !motion.matches) || noting || linkAnimating || (pulse && now - pulse.start < pulse.ms)) schedule();
     }
 
@@ -850,6 +932,7 @@
       if (!pointer.draggable) return;
       forceFit = false;
       destination = null;
+      track = goal = null;
       canvas.setAttribute("data-dragging", "");
       if (pointer.node) {
         const node = pointer.node;
@@ -889,7 +972,7 @@
     });
     document.getElementById("scene-plus").addEventListener("click", () => setZoom(1.24));
     document.getElementById("scene-minus").addEventListener("click", () => setZoom(1 / 1.24));
-    document.getElementById("scene-reset").addEventListener("click", () => { forceFit = true; fit(); });
+    document.getElementById("scene-reset").addEventListener("click", () => { track = goal = null; forceFit = true; fit(); });
     field.addEventListener("keydown", event => {
       if (event.target !== field) return;
       const move = { ArrowLeft: [-40, 0], ArrowRight: [40, 0], ArrowUp: [0, -40], ArrowDown: [0, 40] }[event.key];
@@ -917,7 +1000,7 @@
     document.fonts.ready.then(schedule);
 
     return {
-      show, setFocus, setSignal, setCorpus, setLinkTypes, setInsets, locate, pin, isPinned, fit, closeup, choose, setOverlay, setLook, setQuiet, flash, project,
+      show, setFocus, setSignal, setCorpus, setLinkTypes, setInsets, locate, pin, isPinned, fit, closeup, choose, scales, follow, setOverlay, setLook, setQuiet, flash, project,
       pause: value => { paused = value; schedule(); },
     };
   }
