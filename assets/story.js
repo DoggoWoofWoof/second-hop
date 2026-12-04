@@ -2,8 +2,9 @@
   "use strict";
   // One page: the landing is chapter 0, and scrolling drives the explorer's own graph through the tour's chapters.
   // Every number on a caption comes from the trained run on screen (facts()) or from the recorded tables of the tour
-  // (PG_DATA.s2). Nothing here retrains, retrieves or recomputes a score. The annotations (rings, rank badges, the thread
-  // a link draws) are drawn on the graph's own canvas, at the positions of the real nodes.
+  // (PG_DATA.s2), and chapter 8 reads recorded runs with one kind of link removed (assets/trained/<id>-links.json). Nothing
+  // here retrains, retrieves or recomputes a score. The annotations (rings, rank badges, the thread a link draws) are drawn on
+  // the graph's own canvas, at the positions of the real nodes.
 
   const stage = window.SECOND_HOP_STAGE;
   if (!stage) return;
@@ -113,16 +114,20 @@
   // ====================================================================================================================
   // the caption: plain text over the graph; **bold**, and {K:kind name} in the colour of that kind of link
   const MARK = /\*\*(.+?)\*\*|\{(\w):(.+?)\}/g;
-  function say(text) {
-    textBox.replaceChildren();
+  function fill(el, text) {   // the same marks inside a panel
+    el.replaceChildren();
     let last = 0;
     for (const m of text.matchAll(MARK)) {
-      if (m.index > last) textBox.append(document.createTextNode(text.slice(last, m.index)));
-      if (m[1] != null) textBox.append(h("b", "", m[1]));
-      else { const c = h("span", "kind", m[3]); c.style.color = families[m[2]]?.color ?? ""; textBox.append(c); }
+      if (m.index > last) el.append(document.createTextNode(text.slice(last, m.index)));
+      if (m[1] != null) el.append(h("b", "", m[1]));
+      else { const c = h("span", "kind", m[3]); c.style.color = families[m[2]]?.color ?? ""; el.append(c); }
       last = m.index + m[0].length;
     }
-    if (last < text.length) textBox.append(document.createTextNode(text.slice(last)));
+    if (last < text.length) el.append(document.createTextNode(text.slice(last)));
+    return el;
+  }
+  function say(text) {
+    fill(textBox, text);
     textBox.classList.remove("in");
     void textBox.offsetWidth;
     textBox.classList.add("in");
@@ -1449,19 +1454,15 @@
       ],
     },
     {
-      id: "swap", name: "Swap the links", page: "swap", view: "side",
-      count: f => (dsOf(f) === "musique" ? 2 : 3),
-      setup(f) { setView("side"); openDrawer(false, true); T.go(4); T.lens("gnn"); refit(); },
-      steps: [
-        f => swapStep(f, "text", null, "Start with only the links any text has: " + chips("N") + " and " + chips("K") + ". The rankers were trained with rule links, and are handed these without retraining."),
-        f => swapStep(f, "rule", "R", "Add " + chips("R") + ": a passage that names another’s title links to it. Same rankers, new links; the bars show what that is worth."),
-        f => swapStep(f, "hyper", "S", "Add the corpus’s own " + chips("S") + " instead. Same rankers once more, and the bars move again."),
-      ],
+      id: "cut", name: "Take a link away", page: "swap", view: "side",
+      count: f => cutKinds(f).length + 1,   // one step a kind of link this pool holds, then the recorded removal over many questions
+      setup(f) { setView("side"); allLinks(); openDrawer(false, true); T.go(3, false); T.lens("gnn"); refit(); },
+      steps: Array.from({ length: 4 }, (_, i) => f => (i < cutKinds(f).length ? cutStep(f, i) : cutAll(f))),
     },
     {
       id: "race", name: "The race", page: "race", view: "chart",
       count: () => 2,
-      setup(f) { setView("chart"); openDrawer(false, true); refit(false); },
+      setup(f) { setView("chart"); allLinks(); openDrawer(false, true); refit(false); },
       steps: [
         f => { raceStep(f, "e"); say("Does asking the neighbours cost time? Each lane runs to a ranker’s **median time per question**, the whole path included."); },
         f => { raceStep(f, "wa"); say("Warm, with the models already loaded: the **same race**, only the forward pass. Compare the two ratios."); },
@@ -1580,106 +1581,315 @@
     }
   }
 
-  // chapter 4: swap the links, one kind at a time
-  const RD = ["text", "rule", "hyper"];
-  const RDN = { text: "Text links", rule: "Rule links", hyper: "Hyperlinks" };
-  const RDT = { text: "Entity links and neighbour links: links any text has.",
-                rule: "Text links plus rule links: a passage that names another’s title links to it.",
-                hyper: "Text links plus the hyperlinks the corpus comes with." };
-  const swapState = { ds: null, tr: "rule", rd: "rule" };
-  function swapStep(f, rd, added, words) {
-    swapState.rd = rd;
-    if (swapState.f !== f.id) swapState.tr = "rule";
-    swapPanel(f);
-    const drawn = new Set(T.linkTypes());
-    if (added && drawn.has(added)) { scene.flash([added], 2800); lit([added]); } else if (!added) lit(["N", "K"]);
-    say(words + (added && !drawn.has(added) ? " This pool has none, so the graph looks the same." : ""));
+  // chapter 8: take one kind of link away. Each step but the last is a recorded run of the two rankers on stage with every link
+  // of one kind removed from the corpus before the pool is built (assets/trained/<id>-links.json: the same checkpoints, nothing
+  // retrained; the pool, the inputs and both scores rebuilt by the pipeline itself, its untouched run checked against the case's
+  // own scores). Ranks count inside each run's own pool. The last step is the tour's recorded removal over many questions.
+  const CUT_KEYS = new Set(["2wiki", "hotpotqa", "musique"]);   // the datasets whose stage questions have recorded removal runs
+  const FAM = { S: 0, R: 0, T: 0, N: 1, K: 2 };   // the GNN head's inputs come per family: structural, entity, neighbour
+  const cutKinds = f => (CUT_KEYS.has(f.key) ? [f.structural, "N", "K"].filter(k => f.families.includes(k)) : []);
+  const cutFiles = new Map();
+  function cutRun(f) {
+    if (!cutFiles.has(f.id)) {
+      cutFiles.set(f.id, fetch("assets/trained/" + f.id + "-links.json").then(response => {
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+      }).catch(error => { cutFiles.delete(f.id); throw error; }));
+    }
+    return cutFiles.get(f.id);
   }
-  function swapPanel(f) {
-    if (!swapState.ds || swapState.f !== f.id) { swapState.ds = dsOf(f); swapState.f = f.id; swapState.tr = "rule"; }
-    const head = panel("Swap the links", "Swap test · no retraining");
-    dsTabs(head, swapState.ds, ds => { swapState.ds = ds; swapPanel(f); });
-    const sw = S2.swap[swapState.ds];
-    const hyp = swapState.ds !== "musique";
-    if (!hyp) { if (swapState.rd === "hyper") swapState.rd = "rule"; swapState.tr = "rule"; }
-    const dial = h("div", "bc-seg");
-    dial.setAttribute("role", "group");
-    dial.setAttribute("aria-label", "Links the ranker reads");
-    for (const r of RD) {
-      const off = r === "hyper" && !hyp;
-      const button = h("button", "", RDN[r]);
+  function cutFloats(wire) {
+    const bytes = Uint8Array.from(atob(wire), c => c.charCodeAt(0)), dv = new DataView(bytes.buffer);
+    return Float32Array.from({ length: bytes.length / 4 }, (_, i) => dv.getFloat32(4 * i, true));
+  }
+  function cutPlaces(values) {   // 1-based places, ties in row order, as the records rank
+    const order = Array.from(values.keys()).sort((a, b) => values[b] - values[a] || a - b);
+    const out = new Uint32Array(values.length);
+    order.forEach((row, i) => { out[row] = i + 1; });
+    return out;
+  }
+  function cutOpen(doc, kind) {   // one removal run, decoded once
+    const run = doc.removed[kind];
+    if (run && !run.at) {
+      run.at = new Map(run.pool.map((id, row) => [id, row]));
+      run.place = { mlp: cutPlaces(cutFloats(run.scores.mlp)), gnn: cutPlaces(cutFloats(run.scores.gnn)) };
+      run.gone = new Set(run.left);
+    }
+    return run;
+  }
+  function cutRows(f, doc, run) {   // the answers before and after: ranks [before, after] per reader, 0 when outside the pool
+    return f.gold.map((g, i) => {
+      const b = doc.base.golds[i], a = run.golds[i];
+      return { i, id: g.id, title: g.title, b, a, mlp: [b ? b.rank[0] : 0, a ? a.rank[0] : 0], gnn: [b ? b.rank[1] : 0, a ? a.rank[1] : 0] };
+    }).filter(r => r.b || r.a);
+  }
+  const hit = (rows, m, k) => rows.filter(r => r[m][k] && r[m][k] <= 5).length;   // answers in a reader's top five, before (0) or after (1)
+  const isOut = r => Boolean(r.b) && !r.a;
+  const moved = r => (isOut(r) ? 1e9 : !r.b ? 1e8 : Math.abs(r.gnn[1] - r.gnn[0]) * 2 + Math.abs(r.mlp[1] - r.mlp[0]));
+  const placeTo = (r, m) => (r[m][0] ? "#" + num(r[m][0]) : "out") + " → " + (r[m][1] ? "#" + num(r[m][1]) : "out");
+  const cutMove = r => {   // name only the readers that move; the other one holds
+    const g = r.gnn[0] !== r.gnn[1], m = r.mlp[0] !== r.mlp[1];
+    if (g && m) return "GNN " + placeTo(r, "gnn") + ", MLP " + placeTo(r, "mlp");
+    if (g) return "GNN " + placeTo(r, "gnn") + " (MLP holds #" + num(r.mlp[0]) + ")";
+    if (m) return "MLP " + placeTo(r, "mlp") + " (GNN holds #" + num(r.gnn[0]) + ")";
+    return "GNN #" + num(r.gnn[0]) + ", MLP #" + num(r.mlp[0]);
+  };
+  const count1 = v => { const x = Math.max(0, Math.expm1(v)); return Math.abs(x - Math.round(x)) < .05 ? num(Math.round(x)) : x.toFixed(1); };
+  const cutState = { f: null, focus: {} };
+  const upper = text => text.charAt(0).toUpperCase() + text.slice(1);
+
+  function cutTabs(f, at, head) {   // one tab a kind of link this pool holds; the view over many questions sits in the header
+    const kinds = cutKinds(f);
+    if (!kinds.length) return;
+    if (at >= kinds.length) chart.append(h("p", "bc-label", "Back to this question"));
+    const row = h("div", "bc-seg bc-wrap");
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "Which links to take away");
+    kinds.forEach((k, j) => {
+      const button = h("button", "", "No " + kindTitle(k));
       button.type = "button";
-      button.title = off ? "MuSiQue’s corpus has no hyperlinks." : RDT[r];
-      button.setAttribute("aria-pressed", String(r === swapState.rd));
-      if (off) button.setAttribute("aria-disabled", "true");
-      button.addEventListener("click", () => { if (!off) { swapState.rd = r; swapPanel(f); scene.flash(r === "text" ? null : [r === "rule" ? "R" : "S"], 2600); } });
-      dial.append(button);
+      button.setAttribute("aria-pressed", String(j === at));
+      button.addEventListener("click", () => { if (j !== curS) goto(curC, j); });
+      row.append(button);
+    });
+    chart.append(row);
+    if (at < kinds.length && head) {
+      const more = h("button", "bc-play bc-cut-more", "Many questions →");
+      more.type = "button";
+      more.addEventListener("click", () => goto(curC, kinds.length));
+      head.append(more);
     }
-    chart.append(h("p", "bc-label", "Links the rankers read"), dial);
-    if (hyp) {
-      const train = h("div", "bc-seg");
-      train.setAttribute("role", "group");
-      train.setAttribute("aria-label", "Trained with");
-      for (const [key, name] of [["rule", "Rule links"], ["dag", "Hyperlinks ‡"]]) {
-        const button = h("button", "", name);
-        button.type = "button";
-        button.setAttribute("aria-pressed", String(key === swapState.tr));
-        button.addEventListener("click", () => { swapState.tr = key; swapPanel(f); });
-        train.append(button);
+  }
+
+  function cutStep(f, i) {
+    view("side");
+    allLinks();
+    T.go(3, false);
+    T.lens("gnn");
+    const kind = cutKinds(f)[i];
+    const { data } = R();
+    const mine = token;
+    if (cutState.f !== f.id) { cutState.f = f.id; cutState.focus = {}; }
+    const held = data.graph.pairs.filter(e => e.types.includes(kind)).length;
+    cutTabs(f, i, panel("Take a link away", "Same rankers · nothing retrained"));
+    const wait = h("p", "bc-note", "Loading the recorded run…");
+    chart.append(wait);
+    scene.flash([kind], 1600);
+    lit([kind]);
+    stat(f.pool, f.unit + " in the pool");
+    found(f.top5.gnn, "GNN top five, every link");
+    say("This pool holds **" + num(held) + "** " + chips(kind) + ". What if every one of them were gone? Take them out of the whole corpus, build the pool again, and let the **same two rankers** score it.");
+    const pause = new Promise(resolve => later(1700, resolve));   // the kind of link is shown first, then taken away
+    Promise.all([cutRun(f), pause]).then(([doc]) => {
+      if (mine !== token) return;
+      const run = cutOpen(doc, kind);
+      if (!run) { wait.textContent = "No run without this kind of link is recorded."; return; }
+      cutApply(f, data, doc, run, kind, held);
+    }).catch(() => { if (mine === token) wait.textContent = "The recorded run could not be loaded."; });
+  }
+
+  function cutApply(f, data, doc, run, kind, held) {
+    const mine = token;
+    const rows = cutRows(f, doc, run);
+    const level = p => 1 / (1 + (p - 1) * .1);   // the brightness the stage gives a GNN rank
+    const before = new Map(data.graph.nodes.map(nd => [nd.id, level(data.ranks.gnn.positions[nd.row])]));
+    const after = new Map(data.graph.nodes.map(nd => { const row = run.at.get(nd.id); return [nd.id, row == null ? 0 : level(run.place.gnn[row])]; }));
+    T.setLinks(f.families.filter(k => k !== kind));   // the lines of that kind go (this redraws the GNN's own brightness)
+    scene.setSignal({ values: before, paths: [], focus: null });
+    afterPaint(() => { if (mine === token) scene.setSignal({ values: after, paths: [], focus: null }); });
+    lit(null);
+    // the answers wear what happened to them; passages that leave fade out (the few that are not answers get a small ring)
+    const order = rows.slice().sort((x, y) => moved(y) - moved(x) || (x.gnn[0] || 1e9) - (y.gnn[0] || 1e9));
+    let named = 0;
+    order.forEach((r, j) => {
+      const out = isOut(r), shift = r.gnn[0] !== r.gnn[1];
+      const lead = (out || shift) && named < 3 ? (named++, true) : false;
+      const label = lead && roomy.matches ? r.title : undefined;   // a phone's panel sheet names them, so its graph keeps the rings only
+      put({ type: "ring", id: r.id, color: out ? VIOLET : GOLD, r: lead ? 14 : 11, dashed: out, pulse: lead, faint: !lead, label,
+        sub: label ? (out ? (f.entity ? "answer" : "evidence") + " · leaves the pool" : "GNN " + placeTo(r, "gnn")) : undefined, delay: 600 + j * 140 });
+    });
+    const others = run.left.filter(id => !data.gold.has(id));
+    if (others.length && others.length <= 30) others.forEach((id, j) => put({ type: "ring", id, color: MUTED, r: 7, pulse: false, faint: true, delay: 300 + j * 40 }));
+    stat(run.n, f.unit + " in the pool", f.pool);
+    const g0 = hit(rows, "gnn", 0), g1 = hit(rows, "gnn", 1);
+    found(g1, "GNN top five without " + kindTitle(kind) + " (with them: " + g0 + ")");
+    // the caption: what the pool, the answers and the top five do
+    const outs = rows.filter(isOut), left = run.left.length, joined = run.joined.length;
+    const cap = data.construction?.setting?.visited_cap;
+    let words = "Without " + chips(kind) + ": **" + num(f.pool) + " → " + num(run.n) + "** " + f.unit + " in the pool";
+    if (left || joined) words += " (" + [left ? num(left) + " leave" : "", joined ? num(joined) + " join" : ""].filter(Boolean).join(", ") + ")";
+    words += ". ";
+    const top = order[0];
+    if (outs.length) words += "**" + outs.length + " of the " + rows.length + "** " + noun(f) + (outs.length === 1 ? " leaves" : " leave") + " with them, and a passage outside the pool gets no score at all. ";
+    else if (top && moved(top) > 0) words += "Every one of the " + noun(f) + " stays in, but **" + esc(top.title) + "** moves: " + cutMove(top) + ". ";
+    else words += "No " + (f.entity ? "answer" : "supporting passage") + " moves in either ranker: the links that remain say the same thing here. ";
+    if (joined && cap) words += "The walk that builds the pool visits at most **" + num(cap) + "** passages, so with these links gone it spends that budget on passages the other links reach. ";
+    words += "GNN top five: **" + g0 + " → " + g1 + "**.";
+    say(words);
+    cutShow(f, data, doc, run, kind, rows, held, order);
+  }
+
+  function cutShow(f, data, doc, run, kind, rows, held, order) {
+    cutTabs(f, cutKinds(f).indexOf(kind), panel("Take a link away", "Same rankers · nothing retrained"));
+    chart.append(fill(h("p", "bc-say"), "Every " + chip(kind) + " is taken out of the corpus (this pool held **" + num(held) + "**). The pool is built again and the same MLP and GNN score it."));
+    const sum = h("div", "bc-cut-sum");
+    for (const [name, a, b] of [["Pool", f.pool, run.n], ["GNN top five", hit(rows, "gnn", 0), hit(rows, "gnn", 1)], ["MLP top five", hit(rows, "mlp", 0), hit(rows, "mlp", 1)]]) {
+      const cell = h("div", "bc-cut-cell" + (b < a ? " is-down" : b > a ? " is-up" : ""));
+      cell.append(h("small", "", name), h("b", "", num(a) + " → " + num(b)));
+      sum.append(cell);
+    }
+    chart.append(sum);
+    const table = h("div", "bc-cut-ans");
+    const head = h("div", "bc-cut-tr bc-cut-th");
+    head.append(h("span", "", f.entity ? "Answer" : "Evidence"), h("span", "mv", "MLP"), h("span", "mv", "GNN"));
+    table.append(head);
+    const why = h("div", "bc-cut-why");
+    why.setAttribute("aria-live", "polite");
+    const buttons = new Map();
+    rows.slice().sort((x, y) => (x.gnn[0] || 1e9) - (y.gnn[0] || 1e9)).forEach(r => {
+      const button = h("button", "bc-cut-tr");
+      button.type = "button";
+      button.title = r.title;
+      const cell = m => {
+        const [p, q] = r[m];
+        return h("span", "mv" + (!q ? " out" : p && q < p ? " up" : p && q > p ? " down" : ""), placeTo(r, m));
+      };
+      button.append(h("span", "nm", r.title), cell("mlp"), cell("gnn"));
+      button.addEventListener("click", () => pick(r, true));
+      buttons.set(r.i, button);
+      table.append(button);
+    });
+    chart.append(table, why);
+    chart.append(h("p", "bc-note", "Recorded runs of the two rankers on stage with every " + kindName(kind) + " removed before the pool is built; nothing retrained. Ranks count within each run’s own pool. Passages that join are not drawn on the graph. Click an " + (f.entity ? "answer" : "evidence row") + " to see why it moved."));
+    function pick(r, clicked) {
+      cutState.focus[kind] = r.i;
+      for (const [i, button] of buttons) button.classList.toggle("is-on", i === r.i);
+      ann.items = ann.items.filter(item => item.tag !== "focus");
+      put({ type: "ring", tag: "focus", id: r.id, color: isOut(r) ? VIOLET : GOLD, r: 20, pulse: true, dashed: isOut(r) });
+      cutWhy(why, f, data, run, kind, r);
+      if (clicked) {   // bring the card into the panel's view (the panel scrolls, never the page)
+        const below = why.getBoundingClientRect().bottom - chart.getBoundingClientRect().bottom;
+        if (below > 0) chart.scrollTo({ top: chart.scrollTop + below + 12, behavior: motion.matches ? "auto" : "smooth" });
       }
-      chart.append(h("p", "bc-label", "Trained with"), train);
     }
-    const blk = sw[swapState.tr];
-    const c = blk ? blk[swapState.rd] : null;
-    const diag = swapState.tr === "rule" ? "rule" : "hyper";
-    const ref = blk ? blk[diag] : null;
-    const say2 = h("p", "bc-say");
-    if (c) richText(say2, c.say); else say2.textContent = "Not filed.";
-    chart.append(say2);
-    const names = swapState.tr === "rule" ? ["Solo ranker", "Neighbour-aware ranker"] : ["‡ MLP", "‡ MLP + propagation"];
-    const bars = h("div", "bc-bars");
-    const grow = [];
-    const panelKey = swapState.ds + "|" + swapState.tr + "|" + f.id;
-    const was = swapState.shown?.key === panelKey ? swapState.shown.bars : null;   // the same panel one step earlier: slide from there
-    const now = [];
-    names.forEach((name, j) => {
-      const lv = c ? c[j ? "gnn" : "mlp"] : null;
-      const d = c ? c[j ? "dg" : "dm"] : null;
-      const rf = ref ? ref[j ? "gnn" : "mlp"] : null;
-      const row = h("div", "bc-bar");
-      const top = h("div", "bc-bar-h");
+    const first = rows.find(r => r.i === cutState.focus[kind]) ?? (moved(order[0]) > 0 ? order[0] : rows.slice().sort((x, y) => (x.gnn[0] || 1e9) - (y.gnn[0] || 1e9))[0]);
+    if (first) pick(first);
+  }
+
+  // why one answer moved: its own route in, the link inputs it is scored on, and the two parts of the GNN's score
+  function cutWhy(el, f, data, run, kind, r) {
+    el.replaceChildren();
+    const top = h("div", "bc-cut-wh");
+    top.append(h("b", "", r.title), h("small", "", isOut(r) ? "leaves the pool" : !r.b ? "joins the pool" : cutMove(r).replace(", MLP", " · MLP")));
+    el.append(top);
+    if (isOut(r)) {
+      const chain = chainOf(data, r.id), path = chain.slice(1).map(id => kindAt(data, id));
+      const route = path.length ? "It joined the pool through " + path.map(aChip).join(", then ") + ", from the search seed **" + esc(mark(data, chain[0])) + "**. " : "";
+      const broke = path.includes(kind) ? "Without " + chips(kind) + " that route is broken and no other route brings it in. "
+        : "Its own route did not use " + chips(kind) + ", but the pool built without them no longer reaches it. ";
+      el.append(fill(h("p", "bc-say"), route + broke + "A passage outside the pool gets no score, so **neither ranker** can win it back: this loss is decided before any model reads a thing."));
+      return;
+    }
+    if (!r.b) { el.append(fill(h("p", "bc-say"), "It was outside the pool and the rebuilt pool reaches it: GNN #" + num(r.gnn[1]) + ".")); return; }
+    const b = r.b, a = r.a;
+    const grid = h("div", "bc-feat");
+    const line = (name, x, y, cls = "", color) => {
+      const row = h("div", "bc-feat-r" + (cls ? " " + cls : ""));
+      const label = h("span", "", name);
+      if (color) row.style.setProperty("--k", color);
+      row.append(label, h("span", "", x), h("span", "", y));
+      grid.append(row);
+    };
+    line("", "with", "without", "is-head");
+    for (const k of cutKinds(f)) line(upper(kindTitle(k)) + " it has in the pool", count1(b.inputs[6 + FAM[k]]), count1(a.inputs[6 + FAM[k]]), k === kind ? "is-cut" : "", families[k]?.color);
+    if (FAM[kind] === 0) {
+      line("Seeds one " + kindName(kind) + " away", count1(b.raw.WALK[0]), count1(a.raw.WALK[0]));
+      line("Two-link walks from the seeds", count1(b.raw.WALK[1]), count1(a.raw.WALK[1]));
+    } else {
+      const col = kind === "N" ? 16 : 17;
+      line("Walks from the seeds over " + kindTitle(kind), count1(b.raw.WALKF[col]), count1(a.raw.WALKF[col]));
+    }
+    const fx = v => fix(v).replace("-", "−");
+    line("GNN · its own inputs", fx(b.score[2]), fx(a.score[2]), "is-sep");
+    line("GNN · the neighbour pass", sgn(b.score[1] - b.score[2]), sgn(a.score[1] - a.score[2]));
+    line("MLP · its own inputs", fx(b.score[0]), fx(a.score[0]));
+    el.append(grid);
+    const own = a.score[2] - b.score[2], pass = (a.score[1] - a.score[2]) - (b.score[1] - b.score[2]), tot = a.score[1] - b.score[1];
+    const dg = r.gnn[1] - r.gnn[0];
+    // its new place, passage by passage: above it now = above before - left the pool - fell below it + passed it (+ joined above it)
+    let left = 0, fell = 0, passed = 0;
+    data.pool.forEach((id, row) => {
+      if (id === r.id) return;
+      const was = data.ranks.gnn.positions[row] < r.gnn[0], at = run.at.get(id);
+      if (at == null) { if (was) left++; return; }
+      const now = run.place.gnn[at] < r.gnn[1];
+      if (was && !now) fell++;
+      else if (!was && now) passed++;
+    });
+    const joinedAbove = run.joined.filter(id => run.place.gnn[run.at.get(id)] < r.gnn[1]).length;
+    const had = Math.round(Math.expm1(b.inputs[6 + FAM[kind]]));
+    const many = (n, one, more) => "**" + num(n) + "** " + (n === 1 ? one : more);
+    let text;
+    if (!dg && r.mlp[0] === r.mlp[1]) text = "Its place holds in both rankers: what changes in its inputs does not carry it past another passage.";
+    else {
+      const against = (tot < 0 && dg < 0) || (tot > 0 && dg > 0);   // the place moves against its own score
+      text = (dg ? "In the GNN it " + (dg > 0 ? "falls" : "climbs") + ", " + placeTo(r, "gnn") : "In the GNN it holds at #" + num(r.gnn[0])) +
+        (against ? ", though its own score " + (tot < 0 ? "falls" : "rises") + " by " + fix(Math.abs(tot)) : "") + ". ";
+      text += Math.abs(pass) >= Math.abs(own)
+        ? "Most of its score change is in the **neighbour pass** (" + sgn(pass) + ", against " + sgn(own) + " from its own inputs): " +
+          (had ? "the messages of its " + num(had) + " " + kindName(kind) + " neighbour" + (had === 1 ? "" : "s") + " are gone." : "its neighbours’ own scores moved, and their messages with them.")
+        : "Most of its score change is in its **own inputs** (" + sgn(own) + ", against " + sgn(pass) + " from the neighbour pass): the link counts and walks it is scored on now leave out " + kindTitle(kind) + ".";
+      const around = [];
+      if (left) around.push(many(left, "passage that ranked above it left the pool", "passages that ranked above it left the pool"));
+      if (fell) around.push(many(fell, "that ranked above it now scores below it", "that ranked above it now score below it"));
+      if (passed) around.push(many(passed, "that ranked below it now scores above it", "that ranked below it now score above it"));
+      if (joinedAbove) around.push(many(joinedAbove, "passage new to the pool scores above it", "passages new to the pool score above it"));
+      if (dg && around.length) text += " Around it: " + around.join("; ") + ".";
+      if (r.mlp[0] !== r.mlp[1]) text += " The MLP, which reads its own inputs only, moves " + placeTo(r, "mlp") + " (its score " + fx(b.score[0]) + " → " + fx(a.score[0]) + ").";
+    }
+    el.append(fill(h("p", "bc-say"), text));
+  }
+
+  // the last step: the same removal over many questions, as the tour recorded it (rankers trained with rule links)
+  function callText(d) { return d.call === "level" ? "stays level (" + d.v + ", " + d.ci + ")" : "scores " + d.call + ", by " + d.abs + " points (" + d.ci + ")"; }
+  function cutAll(f) {
+    view("side");
+    allLinks();
+    T.go(3, false);
+    T.lens("gnn");
+    const ds = dsOf(f);
+    cutAllPanel(f, ds);
+    if (f.families.includes("R")) { scene.flash(["R"], 2200); lit(["R"]); }
+    const sw = S2.swap[ds].rule.text, names = { "2wiki": "2Wiki", hotpotqa: "HotpotQA", musique: "MuSiQue" };
+    const lead = cutKinds(f).length ? "One question is one story. " : "No run with a kind of link taken away is stored for this " + f.dataset + " question. ";
+    say(lead + "Over many " + names[ds] + " questions the tour recorded the same test for rankers trained with " + chips("R") + ": take them away and the solo ranker " + callText(sw.dm) + ", the neighbour-aware one " + callText(sw.dg) + ".");
+  }
+  function cutAllPanel(f, ds) {
+    const head = panel("Over many questions", "Recorded test · nothing retrained");
+    dsTabs(head, ds, d => cutAllPanel(f, d));
+    cutTabs(f, cutKinds(f).length);
+    const sw = S2.swap[ds], as = sw.rule.rule, wo = sw.rule.text;
+    chart.append(fill(h("p", "bc-say"), "Rankers trained with " + chips("R") + ", then run with every rule link taken away: only " + chips("N") + " and " + chips("K") + " are left. Each bar slides from as trained to without."));
+    const bars = h("div", "bc-bars"), grow = [];
+    for (const [name, m, dk] of [["Solo ranker (MLP)", "mlp", "dm"], ["Neighbour-aware ranker (GNN)", "gnn", "dg"]]) {
+      const lv = wo[m], ref = as[m], d = wo[dk];
+      const row = h("div", "bc-bar"), top = h("div", "bc-bar-h");
       top.append(h("span", "bn", name), h("span", "bv", lv ? lv.v : "—"), h("span", "bci", lv ? lv.ci : ""));
       const trk = h("div", "trk" + (lv ? "" : " ghost"));
-      if (lv) {
-        const fill = h("i", "fill"), band = h("i", "band");
-        const from = was?.[j];
-        band.style.left = (from ? from.lo : lv.lo) + "%";
-        if (from) { fill.style.width = from.x + "%"; band.style.width = Math.max(.4, from.hi - from.lo) + "%"; }
-        now[j] = { x: lv.x, lo: lv.lo, hi: lv.hi };
-        grow.push(() => { band.style.left = lv.lo + "%"; fill.style.width = lv.x + "%"; band.style.width = Math.max(.4, lv.hi - lv.lo) + "%"; });
-        trk.append(fill, band);
+      if (lv && ref) {
+        const fillEl = h("i", "fill"), band = h("i", "band"), mk = h("i", "ref");
+        fillEl.style.width = ref.x + "%"; band.style.left = ref.lo + "%"; band.style.width = Math.max(.4, ref.hi - ref.lo) + "%"; mk.style.left = ref.x + "%";
+        grow.push(() => { fillEl.style.width = lv.x + "%"; band.style.left = lv.lo + "%"; band.style.width = Math.max(.4, lv.hi - lv.lo) + "%"; });
+        trk.append(fillEl, band, mk);
       }
-      if (rf && swapState.rd !== diag) { const mark = h("i", "ref"); mark.style.left = rf.x + "%"; trk.append(mark); }
       row.append(top, trk);
-      if (!lv) row.append(h("p", "bc-ghost", d ? "level not filed; change " + d.v + " (" + d.ci + ")" : "not filed"));
+      if (ref && d) { const p = h("p", "bc-cut-d"); richText(p, "as trained " + ref.v + " · change " + d.v + " (" + d.ci + "): " + d.call); row.append(p); }
       bars.append(row);
-    });
+    }
     chart.append(bars);
-    swapState.shown = { key: panelKey, bars: now };
-    afterPaint(() => grow.forEach(fn => fn()));
-    chart.append(h("p", "bc-note", (swapState.tr === "rule" ? "Mean of " + sw.fits + " fits" : "Three-seed means") +
-      "; 95% intervals; answer passages in the top five, out of 100" + (swapState.rd !== diag ? "; dotted line: as trained." : ".")));
-    // the graph follows the dial for the links it holds
-    const have = new Set(f.families);
-    const text = ["N", "K"].filter(k => have.has(k));
-    const want = swapState.rd === "text" ? text : swapState.rd === "rule" ? [...text, "R"] : [...text, "S"];
-    const drawn = want.filter(k => have.has(k));
-    T.setLinks(drawn);
-    const missing = want.filter(k => !have.has(k)).map(kindName);
-    const line = swapState.rd === "text" ? "The graph keeps only entity and neighbour links."
-      : missing.length ? "This pool’s graph holds no " + missing.join(", ") + "s; it draws the links it has. The bars are the filed result."
-      : "The graph draws " + drawn.map(kindName).join(", ") + "s.";
-    chart.append(h("p", "bc-graph", line));
+    afterPaint(() => later(450, () => grow.forEach(fn => fn())));
+    chart.append(h("p", "bc-note", "Mean of " + sw.fits + " fits; 95% intervals; answer passages in the top five, out of 100; dotted line: as trained. These are the tour’s rule-link rankers, a different pair of fits from the two on stage" +
+      (f.structural === "S" ? " (which read hyperlinks)" : "") + ". No run without entity links or neighbour links is recorded over many questions."));
   }
 
   // chapter 5: the race
