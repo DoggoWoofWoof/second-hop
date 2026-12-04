@@ -1073,12 +1073,12 @@
     for (const button of tabs) button.addEventListener("click", () => go(Number(button.dataset.trainedStep)));
     // The tour reads the run's own records through these (never to change them): the run data, the selected passage, the loaded
     // input breakdown, and which input block the graph is showing.
-    const raw = () => data ? { data, selected, row: row(), inspection } : null;
+    const raw = () => data ? { data, selected, row: row(), inspection, edgePick } : null;
     const details = () => data ? detail(data).then(value => { if (!inspection && data) inspection = value; return value; }) : Promise.reject(new Error("no run"));
     const showInput = key => { if (data && blocks[key] && stage === 2) { feature = key; compare = null; draw(); } };
     return { open, close, go, select, pickEdge, currentStage: () => stage, raw, details, showInput, blocks,
       togglePool: () => go(stage ? 0 : 1), clear: () => { edgePick = termPick = null; if (data) draw(); },
-      facts, play: () => { if (data && stage === 3) playMessages(); },
+      facts, describe: (edge, type) => describeEdge(edge, type), play: () => { if (data && stage === 3) playMessages(); },
       lens: key => { if (data && (key === "mlp" || key === "gnn")) { modelLens = key; if (stage >= 2) draw(); } },
       linkTypes: () => (lensLinks ? new Set(lensLinks) : new Set()),
       setLinks: keys => { if (!data) return; lensLinks = new Set(keys); scene.setLinkTypes(lensLinks); for (const control of document.querySelectorAll("#graph-families [data-family]"))

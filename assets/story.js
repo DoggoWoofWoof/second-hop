@@ -531,6 +531,7 @@
   }
   focusBtn.addEventListener("click", () => setFocus(!stageEl.classList.contains("is-focus")));
   function openDrawer(open, quiet = false) {
+    if (open) hidePeek();   // the drawer shows the picked passage in full
     const was = stageBody.classList.contains("drawer-open");
     stageBody.classList.toggle("drawer-open", open);
     drawerToggle.setAttribute("aria-pressed", String(open));
@@ -541,12 +542,159 @@
   drawerToggle.addEventListener("click", () => openDrawer(!stageBody.classList.contains("drawer-open")));
   by("drawer-close").addEventListener("click", () => { openDrawer(false); drawerToggle.focus({ preventScroll: true }); });
   drawer.addEventListener("keydown", event => { if (event.key === "Escape") { openDrawer(false); drawerToggle.focus({ preventScroll: true }); } });
-  document.addEventListener("secondhop:pick", () => { if (stageBody.dataset.view !== "chart" && !stageBody.classList.contains("drawer-open")) openDrawer(true); });
+  document.addEventListener("secondhop:pick", () => {
+    if (stageBody.classList.contains("drawer-open")) return;   // the open drawer shows the passage itself
+    if (curC >= 0 && curC < BEATS.length - 1 && !free) { picking = true; setTimeout(showPeek, 0); return; }   // the app selects it right after this event
+    if (stageBody.dataset.view !== "chart") openDrawer(true);
+  });
   by("lab-route").addEventListener("click", event => {
     if (event.target.closest("[data-trained-step]")) { if (curC >= 0 && !free) openDrawer(true); }
   });
   by("graph-open-passage").addEventListener("click", () => openDrawer(true));
   openDrawer(false, true);
+
+  // A passage (or a link) clicked on the graph during the tour: a small card beside it says what it is in this question at
+  // this point of the story (outside the pool, a search seed, one of the search's best hits, or brought in by a link; from
+  // the scores chapter on, its place in each ranker) with the opening of its text, and "Details" opens the drawer at it. It
+  // closes with the next step, a click on empty graph, a drag, the drawer or Esc. The last chapter hands the graph over, so
+  // there a click opens the drawer as the explorer always did.
+  const peek = h("aside", "peek");
+  peek.hidden = true;
+  peek.setAttribute("aria-label", "The passage you picked");
+  document.body.append(peek);
+  let picking = false, tap = null, down = null, peekTok = 0;
+  const fieldEl0 = by("scene-field");
+  fieldEl0.addEventListener("pointerdown", event => { down = { x: event.clientX, y: event.clientY }; }, { capture: true, passive: true });
+  fieldEl0.addEventListener("pointermove", event => {
+    if (down && event.buttons && Math.hypot(event.clientX - down.x, event.clientY - down.y) > 6) hidePeek();   // the graph is being dragged
+  }, { passive: true });
+  fieldEl0.addEventListener("pointerup", event => {   // capture: this runs before the graph turns the click into a pick
+    tap = { x: event.clientX, y: event.clientY };
+    const still = down && Math.hypot(tap.x - down.x, tap.y - down.y) < 4;
+    down = null;
+    picking = false;
+    if (still) setTimeout(() => { if (!picking) hidePeek(); }, 0);   // a click on empty graph
+  }, { capture: true, passive: true });
+  addEventListener("keydown", event => { if (event.key === "Escape" && !peek.hidden) hidePeek(); });
+  function hidePeek() { peek.hidden = true; peekTok++; }
+  const titleOf = (data, id) => data.titles.get(id) ?? "Passage " + id;
+  let baseCount = null;
+  function peekNode(data, id) {
+    const f = facts, node = data.byId.get(id), out = [];
+    if (baseCount?.data !== data) baseCount = { data, n: data.pool.filter(p => data.byId.get(p)?.base).length };
+    const tags = [];
+    if (data.gold.has(id)) tags.push(["gold", f.entity ? "Answer" : "Supporting passage"]);
+    if (!node) {
+      tags.push(["", "Outside the pool"]);
+      out.push("Not one of this question’s **" + num(data.pool.length) + "** " + f.unit + ": the searches did not rank it among their best hits and no link from those brought it in, so neither ranker ever scores it." +
+        (data.gold.has(id) ? " The question needed it, and no ranker can win it back." : ""));
+    } else {
+      const via = data.expansion[id];
+      if (data.seedIds.has(id)) {
+        tags.push(["violet", "Search seed"]);
+        const by2 = [node.dense ? "the meaning search #" + num(node.dense) : "", node.splade ? "the word search #" + num(node.splade) : ""].filter(Boolean);
+        out.push("One of the **" + f.seeds + "** search seeds, where the walk starts: " + by2.join(", ") + ".");
+      } else if (node.base) {
+        tags.push(["", "Search hit"]);
+        out.push("One of the **" + num(baseCount.n) + "** best search hits (**#" + num(node.base) + "**), so it is in the pool from the start.");
+      } else if (via) {
+        const kind = kindsOf(data)[via[1]];
+        tags.push(["violet", "Joined by a link"]);
+        out.push("The search did not reach it. It joined the pool on hop " + via[2] + " through " + withArticle(kindName(kind)).replace(/^(an?) /, "$1 {" + kind + ":") + "} from **" + esc(titleOf(data, via[0])) + "**.");
+      } else out.push("In this question’s pool of **" + num(data.pool.length) + "** " + f.unit + ".");
+      if (curC >= BEATS.findIndex(b => b.id === "scores")) {
+        out.push("Place among the " + num(data.pool.length) + ": MLP **#" + num(data.ranks.mlp.positions[node.row]) + "**, GNN **#" + num(data.ranks.gnn.positions[node.row]) + "**.");
+      }
+    }
+    return { tags, title: titleOf(data, id), lines: out };
+  }
+  function peekEdge(data, pick) {
+    const { edge, type } = pick, a = titleOf(data, edge.a.id), b = titleOf(data, edge.b.id);
+    let rule = "";
+    try { rule = T.describe(edge, type) || ""; } catch { rule = ""; }
+    const what = { R: "One passage names the other’s title, or both come from the same article.", N: "The two passages share a named entity.",
+      K: "One is among the other’s three nearest passages by embedding.", T: "A relation of the movie knowledge base." }[type];
+    return { tags: [["kind", families[type]?.label ?? "Link", type]], title: a + " — " + b, lines: [what ?? "", esc(rule)].filter(Boolean) };
+  }
+  function showPeek() {
+    picking = false;
+    const raw = T.raw();
+    if (!raw || raw.selected == null || !facts) return;
+    const { data } = raw;
+    const body = raw.edgePick ? peekEdge(data, raw.edgePick) : peekNode(data, raw.selected);
+    const mine = ++peekTok;
+    peek.replaceChildren();
+    const close = h("button", "peek-x", "×");
+    close.type = "button";
+    close.setAttribute("aria-label", "Close");
+    close.addEventListener("click", hidePeek);
+    const tags = h("div", "peek-tags");
+    for (const [cls, text, kind] of body.tags) {
+      const t = h("span", "peek-tag" + (cls ? " " + cls : ""), text);
+      if (kind) t.style.color = families[kind]?.color ?? "";
+      tags.append(t);
+    }
+    peek.append(close, tags, h("h3", "", body.title));
+    for (const line of body.lines) peek.append(fill(h("p"), line));
+    if (!raw.edgePick && !facts.entity) {   // the opening of the passage itself
+      const text = h("p", "peek-text", "…");
+      peek.append(text);
+      window.SECOND_HOP_TRAINED_DATA.passage(data, raw.selected).then(value => {
+        if (mine !== peekTok) return;
+        const words = String(value ?? "").replace(/\s+/g, " ").trim();
+        if (!words) { text.remove(); return; }
+        text.textContent = words.length > 230 ? words.slice(0, 220).replace(/\s+\S*$/, "") + " …" : words;
+        placePeek();
+      }).catch(() => text.remove());
+    }
+    const more = h("button", "peek-more", "Details →");
+    more.type = "button";
+    more.addEventListener("click", () => { hidePeek(); openDrawer(true); setTimeout(showProbe, 60); });
+    peek.append(more);
+    peek.hidden = false;
+    placePeek();
+  }
+  function showProbe() {   // scroll the drawer, not the page (the page's scroll is the tour), to the picked passage's card
+    const probeEl = by("trained-probe");
+    if (!probeEl || probeEl.hidden) return;
+    for (let el = probeEl.parentElement; el && el !== document.body; el = el.parentElement) {
+      const style = getComputedStyle(el);
+      if (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 4) {
+        el.scrollTo({ top: el.scrollTop + probeEl.getBoundingClientRect().top - el.getBoundingClientRect().top - 12, behavior: motion.matches ? "auto" : "smooth" });
+        return;
+      }
+    }
+  }
+  function placePeek() {
+    if (peek.hidden) return;
+    const field = by("scene-field").getBoundingClientRect();
+    const pill = pillEl.getBoundingClientRect();
+    const w = Math.min(300, innerWidth - 32);
+    peek.style.width = w + "px";
+    const ph = peek.offsetHeight;
+    const top0 = Math.max(field.top, pill.bottom) + 8, bottom0 = field.bottom - 8, left0 = field.left + 12, right0 = field.right - 12;
+    if (!roomy.matches || !tap) {   // a phone: under the question, the full width
+      peek.style.left = Math.max(16, left0) + "px";
+      peek.style.top = top0 + "px";
+      peek.style.width = Math.min(innerWidth - 32, right0 - left0) + "px";
+      return;
+    }
+    const keep = [footEl, chart, by("rail"), document.querySelector(".scene-tools")]
+      .filter(el => el && !el.hidden && getComputedStyle(el).visibility !== "hidden").map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
+    const overlap = (x, y) => keep.reduce((sum, r) => sum + Math.max(0, Math.min(x + w, r.right) - Math.max(x, r.left)) * Math.max(0, Math.min(y + ph, r.bottom) - Math.max(y, r.top)), 0);
+    const { x, y } = tap;
+    const spots = [[x + 16, y + 14], [x - 16 - w, y + 14], [x + 16, y - 14 - ph], [x - 16 - w, y - 14 - ph], [x - w / 2, y + 26], [x - w / 2, y - 26 - ph]]
+      .map(([sx, sy]) => [clamp(sx, left0, right0 - w), clamp(sy, top0, Math.max(top0, bottom0 - ph))]);
+    let best = spots[0], cost = Infinity;
+    for (const [sx, sy] of spots) {
+      const covers = sx <= x && x <= sx + w && sy <= y && y <= sy + ph ? 1e6 : 0;   // never over the passage itself
+      const c = overlap(sx, sy) + covers;
+      if (c < cost - .5) { cost = c; best = [sx, sy]; }
+    }
+    peek.style.left = Math.round(best[0]) + "px";
+    peek.style.top = Math.round(best[1]) + "px";
+  }
+  addEventListener("resize", hidePeek);
   scene.setLook({ alpha: 1.8, width: 1.4, center: .5, calm: true });   // the links read at a glance; the graph sits in the middle of its free region and, once laid out, holds still (the explorer's own look is the default)
 
   function setView(view) {
@@ -2350,6 +2498,7 @@
 
   function enter(c, s, force = false) {
     if (!force && c === curC && s === curS) return;
+    hidePeek();
     const newChapter = force || c !== curC;
     curC = c; curS = s;
     token++;
